@@ -12,6 +12,7 @@ export default function Inicio() {
 
   return (
     <div className="inicio">
+      <div className="inicio-fondo" aria-hidden="true" />
       <div className="inicio-cab">
         <h1>¿Qué quieres abrir?</h1>
         <p>Elige una herramienta para empezar.</p>

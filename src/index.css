@@ -397,6 +397,10 @@ input[type="checkbox"]{width:16px;height:16px;cursor:pointer;accent-color:var(--
 .tabla-anio td.celda:hover{outline:2px solid var(--navy);outline-offset:-2px}
 .tabla-anio .marca-sin{margin-left:3px;color:var(--warning);font-size:10px}
 .tabla-anio .fila-total td{font-weight:700;border-top:2px solid var(--border)}
+.tabla-anio .fila-grupo td{background:var(--panel, #F5F7FA);border-top:1px solid var(--border)}
+.tabla-anio .fila-grupo:hover td{background:#EAF1FB}
+.tabla-anio .fila-grupo .flecha{display:inline-block;width:10px;color:var(--text-muted)}
+.tabla-anio .fila-hijo td{border-top:1px dashed var(--border)}
 .intro-baul{background:var(--panel);border:1px solid var(--border);border-radius:10px;padding:10px 14px;font-size:13px;color:var(--text);margin-bottom:12px}
 .subpestanas{display:flex;gap:6px;margin-bottom:12px;flex-wrap:wrap}
 .subpestanas button{border:1px solid var(--border);background:var(--card);border-radius:999px;padding:5px 14px;font:inherit;font-size:13px;cursor:pointer;color:var(--text-muted)}
@@ -1113,7 +1117,12 @@ input[type=color]{width:34px;height:30px;border:1px solid var(--border);border-r
 /* ── Barra de arriba sencilla e Inicio en tarjetas (nov 2026) ─────────────── */
 .topbar.tb{background:var(--card);color:var(--text);border-bottom:1px solid var(--border);padding:12px 32px;display:flex;align-items:center;gap:14px;flex-wrap:nowrap;justify-content:flex-start}
 :root[data-theme=dark] .topbar.tb{background:#121314;border-bottom:1px solid #26282C}
-.tb-marca{all:unset;cursor:pointer;display:flex;align-items:baseline;gap:6px;padding:4px 2px;border-radius:6px}
+.tb-marca{all:unset;cursor:pointer;display:flex;align-items:center;gap:6px;padding:4px 2px;border-radius:6px}
+.tb-logo{height:38px;width:auto;display:block}
+.tb-logo-oscuro{display:none}
+:root[data-theme=dark] .tb-logo-claro{display:none}
+:root[data-theme=dark] .tb-logo-oscuro{display:block}
+@media (max-width:640px){ .tb-logo{height:30px} }
 .tb-marca:focus-visible{outline:2px solid var(--green);outline-offset:3px}
 .tb-bea{font-weight:900;font-size:22px;letter-spacing:.5px;color:#0B3D24}
 :root[data-theme=dark] .tb-bea{color:#3FBF74}
@@ -1134,7 +1143,13 @@ input[type=color]{width:34px;height:30px;border:1px solid var(--border);border-r
 @media (max-width:1000px){ .tb-datos{display:none} }
 @media (max-width:640px){ .topbar.tb{padding:10px 14px;gap:8px} .tb-inicio span,.tb-ocultable{display:none} .tb-inicio,.tb-btn{padding:0 10px} .tb-seccion{font-size:13px;padding-left:8px} }
 
-.inicio{max-width:1120px;margin:0 auto;padding:56px 32px 64px;display:flex;flex-direction:column;align-items:center;gap:40px}
+.inicio{max-width:1120px;margin:0 auto;padding:56px 32px 64px;display:flex;flex-direction:column;align-items:center;gap:40px;position:relative;z-index:1}
+.inicio > :not(.inicio-fondo){position:relative;z-index:1}
+.inicio-fondo{position:fixed;inset:0;z-index:0;pointer-events:none;background:#F4F7F5 url("/bea-estimaciones-app/fondo_inicio_claro.webp") center/cover no-repeat}
+:root[data-theme=dark] .inicio-fondo{background:#0B1210 url("/bea-estimaciones-app/fondo_inicio_oscuro.webp") center/cover no-repeat}
+.inicio-cab h1,.inicio-cab p{text-shadow:0 1px 12px rgba(255,255,255,.7)}
+:root[data-theme=dark] .inicio-cab h1,:root[data-theme=dark] .inicio-cab p{text-shadow:0 1px 14px rgba(0,0,0,.7)}
+.inicio-tarjeta{box-shadow:0 10px 30px rgba(0,0,0,.18)}
 .inicio-cab{text-align:center}
 .inicio-cab h1{margin:0;font-size:34px;font-weight:800;letter-spacing:-.5px;color:var(--text)}
 .inicio-cab p{margin:8px 0 0;font-size:15px;color:var(--text-soft)}
