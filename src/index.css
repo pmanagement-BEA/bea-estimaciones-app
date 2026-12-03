@@ -1145,8 +1145,21 @@ input[type=color]{width:34px;height:30px;border:1px solid var(--border);border-r
 
 .inicio{max-width:1120px;margin:0 auto;padding:56px 32px 64px;display:flex;flex-direction:column;align-items:center;gap:40px;position:relative;z-index:1}
 .inicio > :not(.inicio-fondo){position:relative;z-index:1}
-.inicio-fondo{position:fixed;inset:0;z-index:0;pointer-events:none;background:#F4F7F5 url("/bea-estimaciones-app/fondo_inicio_claro.webp") center/cover no-repeat}
-:root[data-theme=dark] .inicio-fondo{background:#0B1210 url("/bea-estimaciones-app/fondo_inicio_oscuro.webp") center/cover no-repeat}
+.inicio-fondo{position:fixed;inset:0;z-index:0;pointer-events:none;background:#F4F7F5;overflow:hidden}
+:root[data-theme=dark] .inicio-fondo{background:#0B1210}
+/* 4 fotos de las oficinas que se alternan cada 5 s (ciclo de 20 s con fundido) */
+.inicio-fondo .capa{position:absolute;inset:0;background-position:center;background-size:cover;background-repeat:no-repeat;opacity:0;animation:inicio-fondo 20s infinite}
+.inicio-fondo .c1{background-image:url("/bea-estimaciones-app/fondos/inicio_1_claro.webp");animation-delay:-1s}
+.inicio-fondo .c2{background-image:url("/bea-estimaciones-app/fondos/inicio_2_claro.webp");animation-delay:4s}
+.inicio-fondo .c3{background-image:url("/bea-estimaciones-app/fondos/inicio_3_claro.webp");animation-delay:9s}
+.inicio-fondo .c4{background-image:url("/bea-estimaciones-app/fondos/inicio_4_claro.webp");animation-delay:14s}
+:root[data-theme=dark] .inicio-fondo .c1{background-image:url("/bea-estimaciones-app/fondos/inicio_1_oscuro.webp")}
+:root[data-theme=dark] .inicio-fondo .c2{background-image:url("/bea-estimaciones-app/fondos/inicio_2_oscuro.webp")}
+:root[data-theme=dark] .inicio-fondo .c3{background-image:url("/bea-estimaciones-app/fondos/inicio_3_oscuro.webp")}
+:root[data-theme=dark] .inicio-fondo .c4{background-image:url("/bea-estimaciones-app/fondos/inicio_4_oscuro.webp")}
+.inicio-fondo .c1{opacity:1}
+@keyframes inicio-fondo{0%{opacity:0}5%{opacity:1}25%{opacity:1}30%{opacity:0}100%{opacity:0}}
+@media (prefers-reduced-motion:reduce){ .inicio-fondo .capa{animation:none} }
 .inicio-cab h1,.inicio-cab p{text-shadow:0 1px 12px rgba(255,255,255,.7)}
 :root[data-theme=dark] .inicio-cab h1,:root[data-theme=dark] .inicio-cab p{text-shadow:0 1px 14px rgba(0,0,0,.7)}
 .inicio-tarjeta{box-shadow:0 10px 30px rgba(0,0,0,.18)}
