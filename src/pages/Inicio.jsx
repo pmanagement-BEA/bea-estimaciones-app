@@ -12,7 +12,9 @@ export default function Inicio() {
 
   return (
     <div className="inicio">
-      <div className="inicio-fondo" aria-hidden="true" />
+      <div className="inicio-fondo" aria-hidden="true">
+        {[1, 2, 3, 4].map(n => <span key={n} className={`capa c${n}`} />)}
+      </div>
       <div className="inicio-cab">
         <h1>¿Qué quieres abrir?</h1>
         <p>Elige una herramienta para empezar.</p>
