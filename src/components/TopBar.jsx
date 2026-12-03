@@ -23,8 +23,8 @@ export default function TopBar({ profile, onSignOut }) {
   return (
     <header className="topbar tb">
       <button className="tb-marca" onClick={() => navigate('/')} aria-label="Ir al inicio de BEApp">
-        <img className="tb-logo tb-logo-claro" src={`${import.meta.env.BASE_URL}bea_logo_oficial.png`} alt="BEA · Bioconstrucción y Energía Alternativa" />
-        <img className="tb-logo tb-logo-oscuro" src={`${import.meta.env.BASE_URL}bea_logo_oficial_blanco.png`} alt="BEA · Bioconstrucción y Energía Alternativa" />
+        <img className="tb-logo tb-logo-claro" src={`${import.meta.env.BASE_URL}beapp_logo.png`} alt="BEApp · Bioconstrucción y Energía Alternativa" />
+        <img className="tb-logo tb-logo-oscuro" src={`${import.meta.env.BASE_URL}beapp_logo_blanco.png`} alt="BEApp · Bioconstrucción y Energía Alternativa" />
       </button>
       {seccion && (
         <span className="tb-seccion" aria-current="page"><Icono d={seccion.icono} />{seccion.nombre}</span>
