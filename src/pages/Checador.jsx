@@ -15,6 +15,7 @@ import MisAusencias from '../components/rh/Ausencias'
 import AdminAusencias from '../components/rh/AdminAusencias'
 import Anuncios, { anunciosSinVer } from '../components/rh/Anuncios'
 import { cargarMotivos } from '../lib/ausencias'
+import { Anillo } from '../components/rh/Calendarios'
 
 const H = 3600000
 const dos = n => String(n).padStart(2, '0')
@@ -145,14 +146,20 @@ function MiChecador({ email, nombre, nombrePorEmail }) {
         <div className="hora">
           <div className="fecha">{fechaHoy}</div>
           <div className="reloj">{reloj}</div>
-          <div className="estado">{dentro ? <>Dentro desde las <strong>{hora(dentro.entrada)}</strong></> : hoyDia.franjas.length ? <>Fuera · saliste a las {hora(hoyDia.franjas.at(-1).salida)}</> : 'Todavía no checas hoy'}</div>
+          <span className={`estado-pill ${dentro ? 'dentro' : hoyDia.franjas.length ? 'fuera' : 'nada'}`}>
+            <i />{dentro ? <>Dentro desde las {hora(dentro.entrada)}</> : hoyDia.franjas.length ? <>Saliste a las {hora(hoyDia.franjas.at(-1).salida)}</> : 'Todavía no checas hoy'}
+          </span>
         </div>
         <div className="avance">
-          <div className="cifras"><strong className="cronometro">{cronometro(hoyDia.ms)}</strong><span>de {HORARIO.horas} h · horario {HORARIO.bloques}</span></div>
-          <div className="barra"><span style={{ width: `${pctHoy}%` }} /></div>
-          <div className="franjas-hoy">
-            {hoyDia.franjas.length === 0 ? <span className="vacio">Sin franjas hoy</span> : hoyDia.franjas.map(f => <span key={f.id} className={abierta(f) ? 'abierta' : ''}>{hhmm(f.entrada)} → {f.salida ? hhmm(f.salida) : 'ahora'}</span>)}
-            <button className="link" onClick={() => setAbierto(hoy)}>ver día</button>
+          <Anillo valor={hoyDia.ms} total={HORARIO.horas * H} centro={<span className="cronometro">{cronometro(hoyDia.ms)}</span>} pie={`de ${HORARIO.horas} h`} tam={128} grosor={11}
+            color={pctHoy >= 100 ? 'var(--green-dark, #15803D)' : 'var(--green)'} />
+          <div className="detalle-hoy">
+            <div className="lbl">Hoy</div>
+            <div className="franjas-hoy">
+              {hoyDia.franjas.length === 0 ? <span className="vacio">Sin franjas</span> : hoyDia.franjas.map(f => <span key={f.id} className={abierta(f) ? 'abierta' : ''}>{hhmm(f.entrada)} → {f.salida ? hhmm(f.salida) : 'ahora'}</span>)}
+            </div>
+            <div className="horario">Horario {HORARIO.bloques}</div>
+            <button className="link" onClick={() => setAbierto(hoy)}>Ver o editar el día</button>
           </div>
         </div>
         <div className="accion">
@@ -379,11 +386,11 @@ export default function Checador() {
   const personas = useMemo(() => gente.filter(g => g.activo !== false).sort((a, b) => (a.nombre || '').localeCompare(b.nombre || '', 'es')), [gente])
   const listo = email && calendario && motivos
   const pestanas = [
-    ['mio', 'Mi checador', 'checar y ver mis horas'],
-    ['ausencias', 'Ausencias', 'vacaciones y permisos'],
-    ['anuncios', <>Anuncios{sinVer > 0 && <b className="badge-nuevo">{sinVer}</b>}</>, 'avisos de BEA'],
-    ...(veDiario ? [['reporte', 'Reporte', 'asistencia, faltas y retardos']] : []),
-    ...(admin ? [['admin', '👥 Administrador', 'equipo, aprobaciones y ajustes']] : []),
+    ['mio', 'Hoy'],
+    ['ausencias', 'Vacaciones y permisos'],
+    ['anuncios', <>Anuncios{sinVer > 0 && <b className="badge-nuevo">{sinVer}</b>}</>],
+    ...(veDiario ? [['reporte', 'Reporte']] : []),
+    ...(admin ? [['admin', 'Equipo']] : []),
   ]
 
   let contenido = null
@@ -394,7 +401,7 @@ export default function Checador() {
     else if (tab === 'admin' && admin) contenido = (
       <>
         <div className="subpestanas-rh principal">
-          {[['presencia', 'Presencia del equipo'], ['ausencias', 'Ausencias'], ['calendario', 'Calendario de BEA']].map(([k, t]) => (
+          {[['presencia', 'Presencia'], ['ausencias', 'Vacaciones y ausencias'], ['calendario', 'Calendario de BEA']].map(([k, t]) => (
             <button key={k} className={sub === k ? 'activa' : ''} onClick={() => setSub(k)}>{t}</button>
           ))}
         </div>
@@ -411,9 +418,11 @@ export default function Checador() {
       <div className="breadcrumb">
         <a onClick={() => navigate('/proyectos')}>Mis Proyectos</a><span className="sep">›</span><span className="current">Checador</span>
       </div>
-      <h1 className="page-title">Checador</h1>
-      <div className="pestanas-proy" role="tablist">
-        {pestanas.map(([k, t, d]) => <button key={k} role="tab" aria-selected={tab === k} className={tab === k ? 'activa' : ''} onClick={() => setTab(k)}><div className="t-pest">{t}</div><span>{d}</span></button>)}
+      <div className="cab-checador">
+        <h1 className="page-title">Checador</h1>
+        <nav className="tabs-chk" role="tablist">
+          {pestanas.map(([k, t]) => <button key={k} role="tab" aria-selected={tab === k} className={tab === k ? 'activa' : ''} onClick={() => setTab(k)}>{t}</button>)}
+        </nav>
       </div>
       {contenido || <div className="vacio-chk">Cargando…</div>}
     </div>

@@ -4,6 +4,8 @@ import { toast } from '../Toast'
 import { diaIso } from '../../lib/checador'
 import { saldo, textoDias, cargarAusencias, cargarIngresos, antiguedad, diasVacacionesLey } from '../../lib/ausencias'
 import { FormAusencia, ListaSolicitudes, ChipMotivo, Periodo } from './Ausencias'
+import ImportarWoffu from './ImportarWoffu'
+import { Planificador } from './Calendarios'
 
 /** Una solicitud pendiente con sus botones de aprobar y rechazar. */
 function PorAprobar({ a, persona, motivo, s, alResolver, propia }) {
@@ -97,7 +99,7 @@ function Saldos({ personas, motivos, datos, nombres, yo, alCambiar }) {
         <button className="btn btn-primary btn-sm" onClick={() => setForm({ email: '', dias: '', inicio: '', fin: '', nota: '' })}>＋ Asignar días</button>
       </div>
       {esVacaciones && <div className="ayuda-rh">Pon la <b>fecha de ingreso</b> de cada quien y usa <b>⚖ Asignar días por ley</b>: le toca a cada persona lo de la LFT según su antigüedad (12 días el primer año, +2 por año hasta 20, luego +2 cada 5 años). Si alguien pide más vacaciones de las que tiene, lo que falte queda <b>sin goce de sueldo</b> automáticamente.</div>}
-      <div className="aviso-chk">📥 Pendiente: importar los saldos de cada persona desde Woffu (se necesita la exportación de la cuenta de administrador de Woffu). Mientras, se pueden capturar aquí.</div>
+      {!datos.asignaciones.some(a => a.origen === 'woffu') && <div className="aviso-chk">📥 Todavía no se cargan los saldos de Woffu. Usa <b>Importar de Woffu</b> (arriba a la derecha) con el export de saldos.</div>}
       {form && (
         <div className="form-asignar">
           <select value={form.email} onChange={e => setForm(f => ({ ...f, email: e.target.value }))} aria-label="Persona"><option value="">— Persona —</option>{personas.map(p => <option key={p.email} value={p.email}>{p.nombre}</option>)}</select>
@@ -191,6 +193,7 @@ export default function AdminAusencias({ yo, motivos, recargarMotivos, nombres, 
   const [vista, setVista] = useState('aprobar')
   const [datos, setDatos] = useState(null)
   const [registrar, setRegistrar] = useState(false)
+  const [importar, setImportar] = useState(false)
   const [filtro, setFiltro] = useState({ persona: '', estado: '', motivo: '' })
   const motivosPorId = useMemo(() => Object.fromEntries(motivos.map(m => [m.id, m])), [motivos])
   const hoy = diaIso()
@@ -215,10 +218,13 @@ export default function AdminAusencias({ yo, motivos, recargarMotivos, nombres, 
   return (
     <>
       <div className="subpestanas-rh">
-        {[['aprobar', `Por aprobar${pendientes.length ? ` (${pendientes.length})` : ''}`], ['todas', 'Todas las solicitudes'], ['saldos', 'Saldos de días'], ['motivos', 'Motivos']].map(([k, t]) => (
+        {[['aprobar', `Por aprobar${pendientes.length ? ` (${pendientes.length})` : ''}`], ['planificador', 'Planificador'], ['saldos', 'Saldos de días'], ['todas', 'Todas las solicitudes'], ['motivos', 'Motivos']].map(([k, t]) => (
           <button key={k} className={vista === k ? 'activa' : ''} onClick={() => setVista(k)}>{t}</button>
         ))}
-        <button className="btn btn-outline btn-sm registrar" onClick={() => setRegistrar(true)}>＋ Registrar ausencia</button>
+        <span className="registrar">
+          <button className="btn btn-outline btn-sm" onClick={() => setImportar(true)}>📥 Importar de Woffu</button>
+          <button className="btn btn-outline btn-sm" onClick={() => setRegistrar(true)}>＋ Registrar ausencia</button>
+        </span>
       </div>
 
       {vista === 'aprobar' && (
@@ -243,9 +249,11 @@ export default function AdminAusencias({ yo, motivos, recargarMotivos, nombres, 
         </>
       )}
 
+      {vista === 'planificador' && <Planificador personas={personas} ausencias={datos.ausencias} motivosPorId={motivosPorId} />}
       {vista === 'saldos' && <Saldos personas={personas} motivos={motivos} datos={datos} nombres={nombres} yo={yo} alCambiar={cargar} />}
       {vista === 'motivos' && <Motivos motivos={motivos} alCambiar={recargarMotivos} />}
 
+      {importar && <ImportarWoffu personas={personas} motivos={motivos} recargarMotivos={recargarMotivos} datos={datos} onCerrar={() => setImportar(false)} onListo={cargar} />}
       {registrar && <FormAusencia motivos={motivos} email={yo} personas={personas} asignaciones={datos.asignaciones} ausencias={datos.ausencias} onCancelar={() => setRegistrar(false)} onListo={() => { setRegistrar(false); cargar() }} />}
     </>
   )

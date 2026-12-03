@@ -3,6 +3,7 @@ import { supabase } from '../../lib/supabase'
 import { toast } from '../Toast'
 import { diaIso, textoDia } from '../../lib/checador'
 import { ESTADOS, textoEstado, diasLaborables, textoDias, saldo, cargarAusencias } from '../../lib/ausencias'
+import { Anillo, CalendarioAnual } from './Calendarios'
 
 const fechaCorta = f => `${textoDia(f)} ${f.slice(0, 4)}`
 export const Periodo = ({ a }) => <>{a.inicio === a.fin ? fechaCorta(a.inicio) : <>{fechaCorta(a.inicio)} → {fechaCorta(a.fin)}</>}</>
@@ -146,19 +147,35 @@ export default function MisAusencias({ email, motivos, nombres }) {
   const lista = datos.ausencias.filter(a => filtro === 'todas' || (filtro === 'vigentes' ? ['pendiente', 'aprobada'].includes(a.estado) && a.fin >= hoy : a.estado === filtro || (filtro === 'pasadas' && a.fin < hoy)))
   const proximas = datos.ausencias.filter(a => a.estado === 'aprobada' && a.fin >= hoy).sort((x, y) => x.inicio.localeCompare(y.inicio))
 
+  const principal = conSaldo.find(m => m.nombre === 'Vacaciones') || conSaldo[0]
+  const sP = principal ? saldo(principal.id, datos.asignaciones, datos.ausencias) : null
+  const fechaCorte = f => f.split('-').reverse().join('/')
+
   return (
     <>
-      <div className="cab-rh">
-        <div className="saldos-rh">
-          {conSaldo.map(m => <TarjetaSaldo key={m.id} motivo={m} s={saldo(m.id, datos.asignaciones, datos.ausencias)} />)}
-          <div className="saldo-rh proxima">
-            <div className="titulo">Próxima ausencia</div>
-            {proximas[0] ? <><div className="disp sm"><Periodo a={proximas[0]} /></div><div className="desglose"><ChipMotivo m={motivosPorId[proximas[0].motivo_id]} /> · {textoDias(proximas[0].dias)}</div></> : <div className="desglose">Ninguna aprobada.</div>}
-          </div>
+      <section className="vac-hero">
+        {principal && sP && (
+          <Anillo valor={Math.max(0, sP.disponibles)} total={Math.max(sP.asignados, sP.disponibles, 1)}
+            color={sP.disponibles < 0 ? '#DC2626' : principal.color || 'var(--green)'}
+            centro={+sP.disponibles % 1 ? (+sP.disponibles).toFixed(1) : +sP.disponibles} pie={`días de ${principal.nombre.toLowerCase()}`} tam={150} grosor={14} />
+        )}
+        <div className="vac-datos">
+          <h2>{principal ? (sP.asignados ? <>Te quedan <b>{textoDias(sP.disponibles)}</b> de {principal.nombre.toLowerCase()}</> : <>Tus días de {principal.nombre.toLowerCase()} todavía no están cargados</>) : 'Vacaciones y permisos'}</h2>
+          {sP && (
+            <div className="vac-cifras">
+              <div><span>{sP.corteWoffu ? `Saldo de Woffu al ${fechaCorte(sP.corteWoffu)}` : 'Asignados'}</span><b>{+sP.asignados}</b></div>
+              <div><span>Disfrutados en {hoy.slice(0, 4)}</span><b>{+sP.disfrutadosAnio}</b></div>
+              <div><span>Por aprobar</span><b className={sP.pendientes ? 'pend' : ''}>{+sP.pendientes}</b></div>
+              <div><span>Próxima ausencia</span><b className="sm">{proximas[0] ? <Periodo a={proximas[0]} /> : '—'}</b></div>
+            </div>
+          )}
+          {conSaldo.filter(m => m !== principal).map(m => { const s2 = saldo(m.id, datos.asignaciones, datos.ausencias); return <div key={m.id} className="vac-otro"><ChipMotivo m={m} /> {textoDias(s2.disponibles)} disponibles</div> })}
+          {principal && !sP.asignados && <div className="ayuda">RH los carga desde Woffu. Mientras, puedes solicitar normal.</div>}
         </div>
-        <button className="btn btn-primary" onClick={() => setNueva(true)}>＋ Solicitar ausencia</button>
-      </div>
-      {conSaldo.length > 0 && datos.asignaciones.length === 0 && <div className="aviso-chk">Todavía no tienes días asignados en la app (los saldos de Woffu se van a importar). Puedes solicitar de todos modos.</div>}
+        <button className="btn btn-primary vac-pedir" onClick={() => setNueva(true)}>＋ Solicitar ausencia</button>
+      </section>
+
+      <CalendarioAnual ausencias={datos.ausencias} motivosPorId={motivosPorId} />
 
       <div className="section-header" style={{ marginTop: 18 }}><span className="section-title">Mis solicitudes</span></div>
       <div className="filtros-rh">

@@ -25,9 +25,15 @@ export function saldo(motivoId, asignaciones, ausencias) {
   const asignados = asignaciones.filter(a => a.motivo_id === motivoId && (!a.fin || a.fin >= hoy)).reduce((s, a) => s + +a.dias, 0)
   // Lo que fue sin goce de sueldo no se descuenta del saldo
   const conGoce = a => +a.dias - (+a.dias_sin_goce || 0)
-  const dispuestos = ausencias.filter(a => a.motivo_id === motivoId && a.estado === 'aprobada').reduce((s, a) => s + conGoce(a), 0)
-  const pendientes = ausencias.filter(a => a.motivo_id === motivoId && a.estado === 'pendiente').reduce((s, a) => s + conGoce(a), 0)
-  return { asignados, dispuestos, pendientes, disponibles: asignados - dispuestos - pendientes }
+  // Lo importado de Woffu ya viene descontado en su saldo: no se resta otra vez
+  const deLaApp = a => a.motivo_id === motivoId && a.origen !== 'woffu'
+  const dispuestos = ausencias.filter(a => deLaApp(a) && a.estado === 'aprobada').reduce((s, a) => s + conGoce(a), 0)
+  const pendientes = ausencias.filter(a => deLaApp(a) && a.estado === 'pendiente').reduce((s, a) => s + conGoce(a), 0)
+  // Para mostrar: lo disfrutado este año, contando lo que vino de Woffu
+  const anio = hoy.slice(0, 4)
+  const disfrutadosAnio = ausencias.filter(a => a.motivo_id === motivoId && a.estado === 'aprobada' && a.inicio.slice(0, 4) === anio).reduce((s, a) => s + conGoce(a), 0)
+  const woffu = asignaciones.find(a => a.motivo_id === motivoId && a.origen === 'woffu')
+  return { asignados, dispuestos, pendientes, disponibles: asignados - dispuestos - pendientes, disfrutadosAnio, corteWoffu: woffu?.corte || null }
 }
 
 export async function cargarMotivos() {
