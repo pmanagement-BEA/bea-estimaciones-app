@@ -1,5 +1,5 @@
 import { useMemo, useState } from 'react'
-import { diaIso, tipoDia, nombreDia, diasEntre, textoDiaLargo } from '../../lib/checador'
+import { diaIso, tipoDia, nombreDia, diasEntre, textoDiaLargo, temporadaDia, TEMPORADAS } from '../../lib/checador'
 import { textoDias } from '../../lib/ausencias'
 import { mesIso, sumarMeses, textoMes } from '../../lib/proyecciones'
 
@@ -24,6 +24,10 @@ export function Anillo({ valor, total, centro, pie, color = 'var(--green)', tam 
   )
 }
 
+/** Winter / Summer break que caen en una lista de días (para la leyenda). */
+const temporadasEn = dias => [...new Set(dias.map(temporadaDia).filter(Boolean))]
+const LeyendaTemporadas = ({ dias }) => temporadasEn(dias).map(t => <span key={t}><i className={`temp ${t}`} />{TEMPORADAS[t].nombre}</span>)
+
 /** Ausencia (aprobada o pendiente) de un día, si hay. */
 const ausenciaDel = (ausencias, f) => ausencias.find(a => ['aprobada', 'pendiente'].includes(a.estado) && a.inicio <= f && a.fin >= f)
 
@@ -41,6 +45,7 @@ export function CalendarioAnual({ ausencias, motivosPorId }) {
         <div className="leyenda">
           {usados.map(id => <span key={id}><i style={{ background: motivosPorId[id]?.color }} />{motivosPorId[id]?.nombre}</span>)}
           <span><i className="pend" />Por aprobar</span><span><i className="fest" />Festivo</span>
+          <LeyendaTemporadas dias={diasEntre(`${anio}-01-01`, `${anio}-12-31`)} />
         </div>
       </div>
       <div className="meses">
@@ -56,10 +61,11 @@ export function CalendarioAnual({ ausencias, motivosPorId }) {
                 {dias.map(f => {
                   const a = ausenciaDel(ausencias, f), t = tipoDia(f), mo = a && motivosPorId[a.motivo_id]
                   const cuenta = a && t === 'laborable'
-                  const titulo = [textoDiaLargo(f), t === 'festivo' ? nombreDia(f) : '', mo ? `${mo.nombre}${a.estado === 'pendiente' ? ' (por aprobar)' : ''}` : ''].filter(Boolean).join(' · ')
+                  const temp = temporadaDia(f)
+                  const titulo = [textoDiaLargo(f), t === 'festivo' || temp ? nombreDia(f) : '', mo ? `${mo.nombre}${a.estado === 'pendiente' ? ' (por aprobar)' : ''}` : ''].filter(Boolean).join(' · ')
                   return (
                     <span key={f} title={titulo}
-                      className={`d ${t} ${f === hoy ? 'hoy' : ''} ${cuenta ? 'aus' : ''} ${cuenta && a.estado === 'pendiente' ? 'pend' : ''}`}
+                      className={`d ${t} ${temp ? `temp ${temp}` : ''} ${f === hoy ? 'hoy' : ''} ${cuenta ? 'aus' : ''} ${cuenta && a.estado === 'pendiente' ? 'pend' : ''}`}
                       style={cuenta ? { '--c': mo?.color || '#8B5CF6' } : undefined}>{+f.slice(8)}</span>
                   )
                 })}
@@ -94,12 +100,13 @@ export function Planificador({ personas, ausencias, motivosPorId }) {
         <div className="leyenda">
           {usados.map(id => <span key={id}><i style={{ background: motivosPorId[id]?.color }} />{motivosPorId[id]?.nombre}</span>)}
           <span><i className="pend" />Por aprobar</span>
+          <LeyendaTemporadas dias={dias} />
         </div>
       </div>
       <div className="plan-wrap">
         <table className="plan">
           <thead>
-            <tr><th className="quien">Persona</th>{dias.map(f => <th key={f} className={`${tipoDia(f)} ${f === hoy ? 'hoy' : ''}`} title={tipoDia(f) === 'festivo' ? nombreDia(f) : undefined}><span>{LETRAS[diaSemana(f)]}</span>{+f.slice(8)}</th>)}<th className="tot">Días</th></tr>
+            <tr><th className="quien">Persona</th>{dias.map(f => <th key={f} className={`${tipoDia(f)} ${temporadaDia(f) ? `temp ${temporadaDia(f)}` : ''} ${f === hoy ? 'hoy' : ''}`} title={tipoDia(f) === 'festivo' || temporadaDia(f) ? nombreDia(f) : undefined}><span>{LETRAS[diaSemana(f)]}</span>{+f.slice(8)}</th>)}<th className="tot">Días</th></tr>
           </thead>
           <tbody>
             {filas.map(({ p, aus }) => {
@@ -110,7 +117,7 @@ export function Planificador({ personas, ausencias, motivosPorId }) {
                   {dias.map(f => {
                     const a = aus.find(x => x.inicio <= f && x.fin >= f), t = tipoDia(f), mo = a && motivosPorId[a.motivo_id]
                     const cuenta = a && t === 'laborable'
-                    return <td key={f} className={`${t} ${f === hoy ? 'hoy' : ''} ${cuenta ? 'aus' : ''} ${cuenta && a.estado === 'pendiente' ? 'pend' : ''}`}
+                    return <td key={f} className={`${t} ${temporadaDia(f) ? `temp ${temporadaDia(f)}` : ''} ${f === hoy ? 'hoy' : ''} ${cuenta ? 'aus' : ''} ${cuenta && a.estado === 'pendiente' ? 'pend' : ''}`}
                       style={cuenta ? { '--c': mo?.color || '#8B5CF6' } : undefined}
                       title={cuenta ? `${p.nombre} · ${mo?.nombre}${a.estado === 'pendiente' ? ' (por aprobar)' : ''} · ${textoDiaLargo(f)}` : undefined} />
                   })}

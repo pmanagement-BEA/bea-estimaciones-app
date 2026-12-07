@@ -52,9 +52,9 @@ export default function AccionesConceptoTrack({ projectId, conceptId, onCambio }
             </button>
           )}
           {(!st.enBorrador || st.borradorParcial) && (
-            <button type="button" className="btn btn-outline btn-sm" disabled={ocupado}
-              onClick={() => hacer(x => marcarCompletoEnBorrador(x, profile?.nombre || profile?.email || ''), r => `Completo en el borrador #${String(r.estimacion.number).padStart(3, '0')} (${fmtMoney(r.monto, moneda)}) ✓`)}>
-              ✓ Marcar completo en el borrador {num}
+            <button type="button" className="btn btn-outline btn-sm" disabled={ocupado} title="Marca el concepto al 100% en el borrador de estimación (si no hay borrador, lo crea)"
+              onClick={() => hacer(x => marcarCompletoEnBorrador(x, profile?.nombre || profile?.email || ''), r => `Completado al 100% en el borrador #${String(r.estimacion.number).padStart(3, '0')} (${fmtMoney(r.monto, moneda)}) ✓`)}>
+              ✓ Completado al 100% {num ? `(borrador ${num})` : ''}
             </button>
           )}
         </span>

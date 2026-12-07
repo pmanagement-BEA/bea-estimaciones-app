@@ -9,7 +9,7 @@ import PanelDiaChecador from '../components/PanelDiaChecador'
 import { mesIso, sumarMeses, textoMes } from '../lib/proyecciones'
 import {
   ZONA, HORARIO, mayuscula, diaIso, hhmm, hora, textoDia, abierta, textoHoras, resumenDia, resumenPeriodo,
-  cargarChecadas, rangoDelMes, lunesDe, sumarDias, setCalendarioBea, nombreDia, esEvento, textoDiaLargo, setMotivosAusencia, motivoAusencia,
+  cargarChecadas, rangoDelMes, lunesDe, sumarDias, setCalendarioBea, nombreDia, esEvento, textoDiaLargo, setMotivosAusencia, motivoAusencia, diasEntre, TEMPORADAS, temporadaDia,
 } from '../lib/checador'
 import MisAusencias from '../components/rh/Ausencias'
 import AdminAusencias from '../components/rh/AdminAusencias'
@@ -64,6 +64,7 @@ function TablaPresencia({ dias, alAbrir }) {
                   {d.fecha === hoy && <span className="chip-hoy">hoy</span>}
                   {d.tipo === 'festivo' && <span className="chip-tipo" title={nombreDia(d.fecha)}>{nombreDia(d.fecha) || 'festivo'}</span>}
                   {esEvento(d.fecha) && <span className="chip-evento">{nombreDia(d.fecha)}</span>}
+                  {temporadaDia(d.fecha) && <span className={`chip-temporada ${temporadaDia(d.fecha)}`} style={{ marginLeft: 6 }}>{nombreDia(d.fecha)}</span>}
                   {d.ausencia && <span className="chip-ausencia" style={{ '--c': motivoAusencia(d.ausencia.motivo_id)?.color || '#8B5CF6' }}>{motivoAusencia(d.ausencia.motivo_id)?.nombre || 'Ausencia'}</span>}
                 </td>
                 <td className="hm">{vacio ? (d.tipo === 'laborable' && d.fecha < hoy && !d.ausencia ? <span className="falta">sin checadas</span> : '—') : hhmm(d.entrada)}</td>
@@ -311,42 +312,72 @@ function AdminChecador() {
   )
 }
 
-/** Días propios de BEA: festivos (no se trabaja) y eventos. Solo administradores. */
+/** Días propios de BEA: festivos (no se trabaja), eventos y los periodos de Winter / Summer break. Solo administradores (RH, PMO, Dirección). */
 function CalendarioBea({ dias, alCambiar }) {
-  const [nuevo, setNuevo] = useState({ fecha: '', nombre: '', tipo: 'festivo' })
+  const vacio = { fecha: '', hasta: '', nombre: '', tipo: 'festivo' }
+  const [nuevo, setNuevo] = useState(vacio)
   const [verPasados, setVerPasados] = useState(false)
   const hoy = diaIso()
-  const lista = dias.filter(d => verPasados || d.fecha >= hoy)
-  async function agregar() {
-    if (!nuevo.fecha || !nuevo.nombre.trim()) { toast('Pon la fecha y el nombre', true); return }
-    const { error } = await supabase.from('calendario_bea').upsert({ ...nuevo, nombre: nuevo.nombre.trim() })
-    if (error) { toast('No se pudo guardar: ' + error.message, true); return }
-    toast('Día agregado al calendario ✓'); setNuevo({ fecha: '', nombre: '', tipo: 'festivo' }); alCambiar()
+  const esPeriodo = ['winter', 'summer'].includes(nuevo.tipo)
+  // Días seguidos del mismo tipo y nombre se muestran como un solo periodo
+  const grupos = []
+  const periodos = dias.filter(d => ['winter', 'summer'].includes(d.tipo)), otros = dias.filter(d => !['winter', 'summer'].includes(d.tipo))
+  for (const d of [...periodos, ...otros]) {
+    const g = grupos.at(-1)
+    if (g && ['winter', 'summer'].includes(d.tipo) && g.tipo === d.tipo && g.nombre === d.nombre && d.fecha <= sumarDias(g.hasta, 4)) { g.hasta = d.fecha; g.fechas.push(d.fecha) }
+    else grupos.push({ ...d, hasta: d.fecha, fechas: [d.fecha] })
   }
-  async function quitar(f) {
-    if (!window.confirm(`¿Quitar ${textoDiaLargo(f.fecha)} (${f.nombre}) del calendario de BEA?`)) return
-    const { error } = await supabase.from('calendario_bea').delete().eq('fecha', f.fecha)
+  grupos.sort((a, b) => a.fecha.localeCompare(b.fecha))
+  const lista = grupos.filter(g => verPasados || g.hasta >= hoy)
+  async function agregar() {
+    const nombre = nuevo.nombre.trim() || (esPeriodo ? TEMPORADAS[nuevo.tipo].nombre : '')
+    if (!nuevo.fecha || !nombre) { toast('Pon la fecha y el nombre', true); return }
+    const hasta = esPeriodo && nuevo.hasta ? nuevo.hasta : nuevo.fecha
+    if (hasta < nuevo.fecha) { toast('La fecha final va después de la inicial', true); return }
+    if (diasEntre(nuevo.fecha, hasta).length > 62) { toast('Un periodo puede durar hasta 2 meses', true); return }
+    // Un periodo no pisa los festivos ni eventos que ya están marcados (p. ej. Navidad dentro del Winter break)
+    const ocupados = new Set(esPeriodo ? dias.filter(d => !['winter', 'summer'].includes(d.tipo)).map(d => d.fecha) : [])
+    const filas = diasEntre(nuevo.fecha, hasta).filter(fecha => !ocupados.has(fecha)).map(fecha => ({ fecha, nombre, tipo: nuevo.tipo }))
+    if (!filas.length) { toast('Esos días ya están marcados como festivos o eventos', true); return }
+    const { error } = await supabase.from('calendario_bea').upsert(filas)
+    if (error) {
+      toast(/calendario_bea_tipo_check/.test(error.message) ? 'Falta correr en Supabase la migración migration_2026_12_winter_summer.sql' : 'No se pudo guardar: ' + error.message, true)
+      return
+    }
+    toast(filas.length > 1 ? `${filas.length} días agregados al calendario ✓` : 'Día agregado al calendario ✓'); setNuevo(vacio); alCambiar()
+  }
+  async function quitar(g) {
+    const texto = g.fechas.length > 1 ? `del ${textoDiaLargo(g.fecha)} al ${textoDiaLargo(g.hasta)}` : textoDiaLargo(g.fecha)
+    if (!window.confirm(`¿Quitar ${texto} (${g.nombre}) del calendario de BEA?`)) return
+    const { error } = await supabase.from('calendario_bea').delete().in('fecha', g.fechas)
     if (error) { toast('No se pudo quitar: ' + error.message, true); return }
     alCambiar()
   }
   return (
     <section className="calendario-bea">
       <div className="section-header" style={{ marginTop: 4 }}><span className="section-title">📅 Calendario de BEA</span></div>
-      <p className="ayuda" style={{ margin: '0 0 10px' }}>Además de los festivos de ley. <strong>Festivo</strong>: no se trabaja (no cuenta en horas esperadas). <strong>Evento</strong>: día normal, solo se marca.</p>
+      <p className="ayuda" style={{ margin: '0 0 10px' }}>
+        Además de los festivos de ley. <strong>Festivo</strong>: no se trabaja (no cuenta en horas esperadas). <strong>Evento</strong>: día normal, solo se marca.{' '}
+        <strong>Winter / Summer break</strong>: un periodo que todos ven en color en su calendario de vacaciones y en el planificador, para que planeen alrededor de él.
+      </p>
       <div className="cal-bea-alta">
-        <input type="date" value={nuevo.fecha} onChange={e => setNuevo(n => ({ ...n, fecha: e.target.value }))} aria-label="Fecha" />
-        <input placeholder="Nombre (ej. Asueto Noche Buena)" value={nuevo.nombre} onChange={e => setNuevo(n => ({ ...n, nombre: e.target.value }))} aria-label="Nombre" />
-        <select value={nuevo.tipo} onChange={e => setNuevo(n => ({ ...n, tipo: e.target.value }))} aria-label="Tipo"><option value="festivo">Festivo</option><option value="evento">Evento</option></select>
+        <select value={nuevo.tipo} onChange={e => setNuevo(n => ({ ...n, tipo: e.target.value }))} aria-label="Tipo">
+          <option value="festivo">Festivo</option><option value="evento">Evento</option>
+          <option value="winter">❄ Winter break</option><option value="summer">☀ Summer break</option>
+        </select>
+        <input type="date" value={nuevo.fecha} onChange={e => setNuevo(n => ({ ...n, fecha: e.target.value }))} aria-label={esPeriodo ? 'Desde' : 'Fecha'} title={esPeriodo ? 'Desde' : 'Fecha'} />
+        {esPeriodo && <input type="date" value={nuevo.hasta} min={nuevo.fecha || undefined} onChange={e => setNuevo(n => ({ ...n, hasta: e.target.value }))} aria-label="Hasta" title="Hasta" />}
+        <input className="nombre" placeholder={esPeriodo ? TEMPORADAS[nuevo.tipo].nombre : 'Nombre (ej. Asueto Noche Buena)'} value={nuevo.nombre} onChange={e => setNuevo(n => ({ ...n, nombre: e.target.value }))} aria-label="Nombre" />
         <button className="btn btn-primary btn-sm" onClick={agregar}>＋ Agregar</button>
       </div>
       <ul className="cal-bea-lista">
         {lista.length === 0 && <li className="vacio">No hay días próximos.</li>}
-        {lista.map(f => (
-          <li key={f.fecha} className={f.fecha < hoy ? 'pasado' : ''}>
-            <span className="fecha">{textoDia(f.fecha)} {f.fecha.slice(0, 4)}</span>
-            <span className={f.tipo === 'festivo' ? 'chip-tipo' : 'chip-evento'}>{f.tipo}</span>
-            <span className="nombre">{f.nombre}</span>
-            <button className="quitar" onClick={() => quitar(f)} aria-label={`Quitar ${f.nombre}`}>✕</button>
+        {lista.map(g => (
+          <li key={g.fecha} className={g.hasta < hoy ? 'pasado' : ''}>
+            <span className="fecha">{textoDia(g.fecha)}{g.fechas.length > 1 ? ` – ${textoDia(g.hasta)}` : ''} {g.hasta.slice(0, 4)}</span>
+            <span className={g.tipo === 'festivo' ? 'chip-tipo' : TEMPORADAS[g.tipo] ? `chip-temporada ${g.tipo}` : 'chip-evento'}>{TEMPORADAS[g.tipo]?.nombre || g.tipo}</span>
+            <span className="nombre">{g.nombre}{g.fechas.length > 1 ? <span className="sub"> · {g.fechas.length} días</span> : ''}</span>
+            <button className="quitar" onClick={() => quitar(g)} aria-label={`Quitar ${g.nombre}`}>✕</button>
           </li>
         ))}
       </ul>
