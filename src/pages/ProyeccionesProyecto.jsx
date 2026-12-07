@@ -139,7 +139,7 @@ export default function ProyeccionesProyecto() {
       <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-end', gap: 12, flexWrap: 'wrap', marginBottom: 16 }}>
         <div>
           <h1 className="page-title">Proyecciones <span style={{ color: 'var(--green-dark)' }}>de cobro</span></h1>
-          <div style={{ fontSize: 13, color: 'var(--text-muted)' }}>{project.name}{project.client ? ` · ${project.client}` : ''} · Responsable: <strong style={{ color: 'var(--navy)' }}>{gente.lider || 'sin líder asignado'}</strong>{gente.equipo?.length ? ` · Equipo: ${gente.equipo.join(' · ')}` : ''}</div>
+          <div style={{ fontSize: 13, color: 'var(--text-muted)' }}>{project.name}{project.client ? ` · ${project.client}` : ''} · Líder de proyecto: <strong style={{ color: 'var(--navy)' }}>{gente.lider || 'sin líder asignado'}</strong>{gente.equipo?.length ? ` · Equipo: ${gente.equipo.join(' · ')}` : ''}</div>
         </div>
         <div className="flex gap-sm" style={{ flexWrap: 'wrap' }}>
           <button className="btn btn-outline" onClick={() => navigate(`/projects/${id}/estimations/current`)}>Estimación del mes</button>

@@ -66,6 +66,9 @@ export function nombreDia(f) {
   return festivos(fechaLocal(f).getFullYear()).has(f) ? nombreFestivoLey(f) : ''
 }
 export const esEvento = f => DIAS_BEA[f]?.tipo === 'evento'
+/** Winter break / Summer break del Calendario de BEA: 'winter' | 'summer' | null */
+export const temporadaDia = f => (['winter', 'summer'].includes(DIAS_BEA[f]?.tipo) ? DIAS_BEA[f].tipo : null)
+export const TEMPORADAS = { winter: { nombre: 'Winter break', color: '#0EA5E9' }, summer: { nombre: 'Summer break', color: '#F59E0B' } }
 
 // Motivos de ausencia { id: { nombre, color } } para pintar los días con ausencia aprobada
 let MOTIVOS = {}

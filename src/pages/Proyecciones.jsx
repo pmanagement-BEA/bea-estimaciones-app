@@ -8,6 +8,7 @@ import GraficaProyecciones from '../components/GraficaProyecciones'
 import TarjetaProyeccion from '../components/TarjetaProyeccion'
 import FormProyeccion from '../components/FormProyeccion'
 import { isReadOnlyRole } from '../lib/directorio'
+import { useVeDesempeno } from '../hooks/useVeDesempeno'
 import { fmtMoney } from '../utils/format'
 import {
   AREAS, COLOR_AREA, mesIso, sumarMeses, textoMes, textoMesCorto, rangoMeses, prepararProyecto, estimadoPorMes, estimadoPorConcepto,
@@ -20,10 +21,20 @@ const fechaTxt = d => new Date(String(d).length <= 10 ? `${d}T12:00:00` : d).toL
 const sinMonto = f => f.tbd && !(+f.monto > 0)
 const iso = d => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`
 
-/** Proyecciones de cobro de la empresa: por mes (con sus conceptos), resumen de 3 o 12 meses (general, por proyecto, área o responsable) y el baúl (pasadas e historial). */
+/** Días que faltan para una fecha (0 = hoy). */
+const diasPara = d => { const h = new Date(); h.setHours(0, 0, 0, 0); const x = new Date(d); x.setHours(0, 0, 0, 0); return Math.round((x - h) / 86400000) }
+
+/**
+ * Proyecciones de cobro de la empresa: por mes (con sus conceptos), resumen de 3 o 12 meses (general, por proyecto, área o líder de proyecto)
+ * y el baúl (pasadas e historial). Coordinadores, PMO y Dirección ven todo (los proyectos plegados; con un clic se abre la tarjeta);
+ * los demás ven solo sus proyectos.
+ */
 export default function Proyecciones() {
   const navigate = useNavigate()
   const { profile } = useAuth()
+  const veDesempeno = useVeDesempeno(profile?.email)
+  // Ven todo: coordinadores, PMO y Dirección. Los demás, solo sus proyectos
+  const veTodo = profile?.role === 'coordinador' || veDesempeno === true
   const hoy = mesIso(new Date())
   const [datos, setDatos] = useState(null)
   const [tab, setTab] = useState('mes') // mes | anio | baul
@@ -45,7 +56,9 @@ export default function Proyecciones() {
   const [nueva, setNueva] = useState(null) // { project_id?, mes? } mientras se captura una proyección
   // Resumen
   const [horizonte, setHorizonte] = useState(12) // 3 | 12 meses
-  const [verPor, setVerPor] = useState('proyecto') // general | proyecto | area | responsable
+  const [verPor, setVerPor] = useState('proyecto') // general | proyecto | area | responsable (líder de proyecto)
+  const [tarjetasAbiertas, setTarjetasAbiertas] = useState(() => new Set())
+  const alternarTarjeta = id => setTarjetasAbiertas(s => { const n = new Set(s); if (n.has(id)) n.delete(id); else n.add(id); return n })
   const [abiertos, setAbiertos] = useState(() => new Set())
   const alternar = k => setAbiertos(s => { const n = new Set(s); if (n.has(k)) n.delete(k); else n.add(k); return n })
 
@@ -81,7 +94,7 @@ export default function Proyecciones() {
     const out = []
     for (const p of datos.projects) {
       if (estado !== 'Todos' && p.status !== estado) continue
-      if (soloMios && !mios[p.id] && p.user_id !== profile?.id) continue
+      if ((soloMios || !veTodo) && !mios[p.id] && p.user_id !== profile?.id) continue
       const lider = datos.lideres[p.id] || ''
       if (t && !`${p.name} ${p.client || ''} ${lider}`.toLowerCase().includes(t)) continue
       const filas = datos.proyecciones.filter(f => f.project_id === p.id && areas.includes(f.area))
@@ -90,7 +103,7 @@ export default function Proyecciones() {
       out.push({ p, lider, filas, est: estimadoPorMes(p, d.disciplines, d.estimations), estC: estimadoPorConcepto(p, d.disciplines, d.estimations) })
     }
     return out
-  }, [datos, estado, area, buscar, soloMios, mios, profile?.id])
+  }, [datos, estado, area, buscar, soloMios, mios, profile?.id, veTodo])
 
   if (!datos) return <div className="main"><div className="spinner" /></div>
 
@@ -108,36 +121,56 @@ export default function Proyecciones() {
   const conceptosDe = (b, m) => {
     const out = new Map()
     for (const f of b.filas) {
-      if (f.mes !== m) continue
+      if (f.mes !== m || sinMonto(f)) continue
       const k = f.concept_id || `${f.area}|${f.descripcion}`
       const info = f.concept_id && datos.conceptos.get(f.concept_id)
       const o = out.get(k) || { k, area: f.area, clave: info ? info.c.key : '', texto: info ? info.c.description : f.descripcion, orden: info ? info.orden : 1e9, monto: 0, quien: new Set() }
-      if (!sinMonto(f)) o.monto += +f.monto || 0
+      o.monto += +f.monto || 0
       o.quien.add(nombre(f.creado_por))
       out.set(k, o)
     }
-    return [...out.values()].map(o => ({ ...o, quien: [...o.quien].filter(Boolean).join(', ') }))
+    return [...out.values()].filter(o => o.monto > 0).map(o => ({ ...o, quien: [...o.quien].filter(Boolean).join(', ') }))
       .sort((a, b) => AREAS.indexOf(a.area) - AREAS.indexOf(b.area) || a.orden - b.orden || String(a.clave).localeCompare(String(b.clave), 'es', { numeric: true }))
   }
   const totalDe = (b, m) => b.filas.reduce((s, f) => s + (f.mes === m && !sinMonto(f) ? +f.monto || 0 : 0), 0)
   const abrir = p => () => navigate(`/projects/${p.id}/proyecciones`)
+  // Última estimación del proyecto (la de número más alto), para el ojito
+  const ultimaEstimacion = p => [...(p.estimations || [])].sort((a, b) => (b.number || 0) - (a.number || 0))[0] || null
+  const verEstimacion = p => { const e = ultimaEstimacion(p); return e ? () => navigate(`/projects/${p.id}/estimations/${e.id}`) : null }
+  async function cambiarEstado(p, status) {
+    if (status === p.status) return
+    if (!window.confirm(`¿Cambiar ${p.name} de "${p.status || 'sin estado'}" a "${status}"?`)) return
+    const { error } = await supabase.from('projects').update({ status }).eq('id', p.id)
+    if (error) { toast('No se pudo cambiar el estado: ' + error.message, true); return }
+    setDatos(d => ({ ...d, projects: d.projects.map(x => (x.id === p.id ? { ...x, status } : x)) }))
+    toast(`${p.name}: ${status} ✓`)
+  }
 
   // Tarjetas de un mes, ordenadas de mayor a menor y (opcional) agrupadas por responsable
   const listaDelMes = (m, cerrado) => {
     const tarjetas = base.map(b => ({ b, conceptos: conceptosDe(b, m), total: totalDe(b, m) })).filter(x => x.conceptos.length).sort((a, b) => b.total - a.total)
     if (!tarjetas.length) return <div className="empty-state"><h3>Sin proyecciones para {textoMes(m)} con estos filtros</h3></div>
     const tarjeta = ({ b, conceptos }) => <TarjetaProyeccion key={b.p.id} p={b.p} lider={b.lider} equipo={datos.equipos[b.p.id]} conceptos={conceptos} estimado={m <= hoy ? b.estC[m] || {} : null} cerrado={cerrado} alAbrir={abrir(b.p)}
+      plegable={veTodo} abierta={tarjetasAbiertas.has(b.p.id)} alAlternar={() => alternarTarjeta(b.p.id)} alVerEstimacion={verEstimacion(b.p)}
+      alCambiarEstado={profile?.role === 'coordinador' && !isReadOnlyRole(profile) ? st => cambiarEstado(b.p, st) : null}
       aviso={b.p.status !== 'Activo' && !cerrado ? `Proyecto ${b.p.status.toLowerCase()} con proyección: corrige el estado o quita la proyección` : null}
       alAgregar={!cerrado && !estaCongelada(m) && puedeEditar(b.p) ? () => setNueva({ project_id: b.p.id, mes: m }) : null} />
-    if (!agrupar) return <div className="tarjetas-proy">{tarjetas.map(tarjeta)}</div>
+    const todasAbiertas = tarjetas.every(t => tarjetasAbiertas.has(t.b.p.id))
+    const barra = veTodo && (
+      <div className="barra-tarjetas">
+        <span>{tarjetas.length} {tarjetas.length === 1 ? 'proyecto' : 'proyectos'} · clic en un proyecto para ver sus conceptos</span>
+        <button className="btn btn-sm btn-outline" onClick={() => setTarjetasAbiertas(todasAbiertas ? new Set() : new Set(tarjetas.map(t => t.b.p.id)))}>{todasAbiertas ? 'Contraer todo' : 'Desplegar todo'}</button>
+      </div>
+    )
+    if (!agrupar) return <>{barra}<div className="tarjetas-proy">{tarjetas.map(tarjeta)}</div></>
     const grupos = new Map()
-    for (const t of tarjetas) { const k = t.b.lider || 'Sin líder asignado'; grupos.set(k, [...(grupos.get(k) || []), t]) }
-    return [...grupos.entries()].map(([k, ts]) => ({ k, ts, total: ts.reduce((s, t) => s + t.total, 0) })).sort((a, b) => b.total - a.total).map(g => (
+    for (const t of tarjetas) { const k = t.b.lider || 'Sin líder de proyecto'; grupos.set(k, [...(grupos.get(k) || []), t]) }
+    return <>{barra}{[...grupos.entries()].map(([k, ts]) => ({ k, ts, total: ts.reduce((s, t) => s + t.total, 0) })).sort((a, b) => b.total - a.total).map(g => (
       <div key={g.k} className="grupo-proy">
         <div className="grupo-cab"><strong>{g.k}</strong><span>{g.ts.length} {g.ts.length === 1 ? 'proyecto' : 'proyectos'} · {fmtMoney(g.total)}</span></div>
         <div className="tarjetas-proy">{g.ts.map(tarjeta)}</div>
       </div>
-    ))
+    ))}</>
   }
 
   // Proyectos activos (con los mismos filtros de búsqueda y "solo mis proyectos") que no tienen nada proyectado en el mes
@@ -145,7 +178,7 @@ export default function Proyecciones() {
     const t = buscar.trim().toLowerCase()
     const conAlgo = new Set(datos.proyecciones.filter(f => f.mes === m).map(f => f.project_id))
     const lista = datos.projects.filter(p => p.status === 'Activo' && !conAlgo.has(p.id)
-      && (!soloMios || mios[p.id] || p.user_id === profile?.id)
+      && ((!soloMios && veTodo) || mios[p.id] || p.user_id === profile?.id)
       && (!t || `${p.name} ${p.client || ''} ${datos.lideres[p.id] || ''}`.toLowerCase().includes(t)))
       .sort((a, b) => a.name.localeCompare(b.name, 'es', { numeric: true }))
     if (!lista.length) return null
@@ -157,7 +190,7 @@ export default function Proyecciones() {
           {lista.map(p => (
             <li key={p.id}>
               <a onClick={abrir(p)} className="nombre">{p.name}</a>
-              <span className="lider">{datos.lideres[p.id] || 'Sin líder asignado'}</span>
+              <span className="lider">{datos.lideres[p.id] || 'Sin líder de proyecto'}</span>
               {abierto && puedeEditar(p) ? <button className="btn btn-outline btn-sm" onClick={() => setNueva({ project_id: p.id, mes: m })}>＋ Proyectar</button> : <span />}
             </li>
           ))}
@@ -186,7 +219,7 @@ export default function Proyecciones() {
 
   const filtros = (
     <div className="card mb-md filtros-proy">
-      <input type="search" placeholder="Buscar proyecto, cliente o responsable…" value={buscar} onChange={e => setBuscar(e.target.value)} style={{ fontSize: 13, minWidth: 240 }} />
+      <input type="search" placeholder="Buscar proyecto, cliente o líder de proyecto…" value={buscar} onChange={e => setBuscar(e.target.value)} style={{ fontSize: 13, minWidth: 240 }} />
       <select value={estado} onChange={e => setEstado(e.target.value)} style={{ fontSize: 13 }}>
         {['Todos', 'Activo', 'Pausado', 'Inactivo', 'Terminado', 'Cancelado'].map(s => <option key={s} value={s}>{s === 'Todos' ? 'Todos los estados' : `Proyectos ${s.toLowerCase()}s`}</option>)}
       </select>
@@ -194,22 +227,22 @@ export default function Proyecciones() {
         <option value="Todas">Todas las áreas</option>
         {AREAS.map(a => <option key={a} value={a}>{a}</option>)}
       </select>
-      <label><input type="checkbox" checked={soloMios} onChange={e => setSoloMios(e.target.checked)} /> Solo mis proyectos</label>
-      {tab !== 'anio' && <label><input type="checkbox" checked={agrupar} onChange={e => setAgrupar(e.target.checked)} /> Agrupar por responsable</label>}
+      {veTodo ? <label><input type="checkbox" checked={soloMios} onChange={e => setSoloMios(e.target.checked)} /> Solo mis proyectos</label> : <span className="ayuda">Ves solo tus proyectos</span>}
+      {tab !== 'anio' && <label><input type="checkbox" checked={agrupar} onChange={e => setAgrupar(e.target.checked)} /> Agrupar por líder de proyecto</label>}
     </div>
   )
 
   const kpisMes = (m, conEstimado) => {
     const { proyectado, estimado, tot } = sumas([m])
     const total = tot(proyectado, m), est = tot(estimado, m)
-    const nProy = base.filter(b => b.filas.some(f => f.mes === m)).length
-    const nSin = base.reduce((s, b) => s + b.filas.filter(f => f.mes === m && sinMonto(f)).length, 0)
+    const nProyConMonto = base.filter(b => b.filas.some(f => f.mes === m && !sinMonto(f))).length
+    const faltan = diasPara(fechaCongelamiento(m))
     return (
       <div className="kpis-proy">
-        <div className="stat-box"><div className="stat-label">Proyectado {textoMes(m)}</div><div className="stat-value green">{fmtMoney(total)}</div><div className="stat-sub">{nProy} proyectos{nSin ? ` · ${nSin} conceptos sin monto` : ''}</div></div>
+        <div className="stat-box"><div className="stat-label">Proyectado {textoMes(m)}</div><div className="stat-value green">{fmtMoney(total)}</div><div className="stat-sub">{nProyConMonto} proyectos</div></div>
         {conEstimado
           ? <div className="stat-box"><div className="stat-label">Estimado (enviado)</div><div className="stat-value">{fmtMoney(est)}</div><div className="stat-sub">{total > 0 ? `${Math.round((est / total) * 100)}% de lo proyectado` : '—'}</div></div>
-          : <div className="stat-box"><div className="stat-label">Congelamiento</div><div className="stat-value" style={{ fontSize: 18 }}>{estaCongelada(m) ? '🔒 Congelada' : `Abierta hasta el ${textoCongelamiento(m)}`}</div><div className="stat-sub">{estaCongelada(m) ? `desde el ${textoCongelamiento(m)}: ya no se cambia` : 'el día 15 (o el siguiente hábil) se congela'}</div></div>}
+          : <div className={`stat-box cuenta-regresiva${!estaCongelada(m) && faltan <= 3 ? ' urge' : ''}`}><div className="stat-label">{estaCongelada(m) ? 'Congelada' : 'Se congela en'}</div><div className="stat-value">{estaCongelada(m) ? '🔒' : faltan === 0 ? 'Hoy' : `${faltan} ${faltan === 1 ? 'día' : 'días'}`}</div><div className="stat-sub">{estaCongelada(m) ? `desde el ${textoCongelamiento(m)}: ya no se cambia` : `el ${textoCongelamiento(m)} (día 15 o el siguiente hábil)`}</div></div>}
         {areas.map(a => <div key={a} className="stat-box"><div className="stat-label" style={{ display: 'flex', alignItems: 'center', gap: 6 }}><Punto area={a} />{a}</div><div className="stat-value">{fmtMoney(proyectado[m]?.[a] || 0)}</div><div className="stat-sub">{conEstimado ? `estimado ${fmtMoney(estimado[m]?.[a] || 0)}` : total > 0 ? `${Math.round(((proyectado[m]?.[a] || 0) / total) * 100)}% del mes` : '—'}</div></div>)}
       </div>
     )
@@ -247,9 +280,9 @@ export default function Proyecciones() {
       const porMes = Object.fromEntries(meses.map(m => [m, fs.reduce((s, f) => s + (f.mes === m && !sinMonto(f) ? +f.monto || 0 : 0), 0)]))
       const sin = Object.fromEntries(meses.map(m => [m, fs.some(f => f.mes === m && sinMonto(f))]))
       const equipo = (datos.equipos[b.p.id] || []).join(' · ')
-      return { k: `${soloArea || ''}|${b.p.id}`, b, nombre: b.p.name, sub: [b.lider ? `Líder: ${b.lider}` : 'Sin líder asignado', equipo].filter(Boolean).join(' · '), porMes, sin, total: Object.values(porMes).reduce((s, v) => s + v, 0) }
+      return { k: `${soloArea || ''}|${b.p.id}`, b, nombre: b.p.name, sub: [b.lider ? `Líder de proyecto: ${b.lider}` : 'Sin líder de proyecto', equipo].filter(Boolean).join(' · '), porMes, sin, total: Object.values(porMes).reduce((s, v) => s + v, 0) }
     }
-    const conAlgo = x => x.total > 0 || Object.values(x.sin).some(Boolean)
+    const conAlgo = x => x.total > 0
     const porTotal = (a, b) => b.total - a.total
     const grupo = (k, nombre, hijos, extra = {}) => {
       const porMes = Object.fromEntries(meses.map(m => [m, hijos.reduce((s, h) => s + h.porMes[m], 0)]))
@@ -263,7 +296,7 @@ export default function Proyecciones() {
       filas = areas.map(a => grupo(`area|${a}`, a, base.map(b => filaProyecto(b, a)).filter(conAlgo), { area: a })).filter(conAlgo)
     } else if (verPor === 'responsable') {
       const g = new Map()
-      for (const x of proyectos) { const k = x.b.lider || 'Sin líder asignado'; g.set(k, [...(g.get(k) || []), x]) }
+      for (const x of proyectos) { const k = x.b.lider || 'Sin líder de proyecto'; g.set(k, [...(g.get(k) || []), x]) }
       filas = [...g.entries()].map(([k, hs]) => grupo(`resp|${k}`, k, hs)).sort(porTotal)
     } else if (verPor === 'general') {
       filas = areas.map(a => ({ k: `gen|${a}`, nombre: a, area: a, porMes: Object.fromEntries(meses.map(m => [m, proyectado[m]?.[a] || 0])), sin: {}, total: totalArea[a] })).filter(x => x.total > 0)
@@ -273,10 +306,10 @@ export default function Proyecciones() {
     const todosAbiertos = hayGrupos && filas.every(x => !x.hijos || abiertos.has(x.k))
 
     const celdas = (x, clic) => meses.map(m => (
-      <td key={m} className="num celda" onClick={clic ? () => (x.porMes[m] || x.sin[m]) && ir(x.b, m) : undefined}
-        style={{ background: x.porMes[m] && !x.hijos ? `rgba(42,120,214,${0.08 + 0.42 * Math.min(1, x.porMes[m] / max)})` : undefined, cursor: clic && (x.porMes[m] || x.sin[m]) ? 'pointer' : undefined }}
-        title={clic && (x.porMes[m] || x.sin[m]) ? `Ver ${textoMes(m)}` : undefined}>
-        {corto(x.porMes[m])}{x.sin[m] && <span className="marca-sin" title="Hay conceptos sin monto">◌</span>}
+      <td key={m} className="num celda" onClick={clic ? () => x.porMes[m] && ir(x.b, m) : undefined}
+        style={{ background: x.porMes[m] && !x.hijos ? `rgba(42,120,214,${0.08 + 0.42 * Math.min(1, x.porMes[m] / max)})` : undefined, cursor: clic && x.porMes[m] ? 'pointer' : undefined }}
+        title={clic && x.porMes[m] ? `Ver ${textoMes(m)}` : undefined}>
+        {corto(x.porMes[m])}
       </td>
     ))
     const renglonProyecto = (x, hijo) => (
@@ -286,7 +319,7 @@ export default function Proyecciones() {
         <td className="num" style={{ fontWeight: 700 }}>{corto(x.total)}</td>
       </tr>
     )
-    const titulo = { general: 'Área', proyecto: 'Proyecto', area: 'Área / proyecto', responsable: 'Responsable / proyecto' }[verPor]
+    const titulo = { general: 'Área', proyecto: 'Proyecto', area: 'Área / proyecto', responsable: 'Líder de proyecto / proyecto' }[verPor]
 
     return (
       <>
@@ -295,7 +328,7 @@ export default function Proyecciones() {
             {[3, 12].map(h => <button key={h} className={horizonte === h ? 'activa' : ''} onClick={() => setHorizonte(h)}>{h} meses</button>)}
           </div>
           <div className="subpestanas" style={{ margin: 0 }} role="group" aria-label="Ver por">
-            {[['general', 'General'], ['proyecto', 'Por proyecto'], ['area', 'Por área'], ['responsable', 'Por responsable']].map(([k, t]) => <button key={k} className={verPor === k ? 'activa' : ''} onClick={() => setVerPor(k)}>{t}</button>)}
+            {[['general', 'General'], ['proyecto', 'Por proyecto'], ['area', 'Por área'], ['responsable', 'Por líder de proyecto']].map(([k, t]) => <button key={k} className={verPor === k ? 'activa' : ''} onClick={() => setVerPor(k)}>{t}</button>)}
           </div>
         </div>
         {filtros}
@@ -309,9 +342,9 @@ export default function Proyecciones() {
         </div>
         <div className="card">
           <div className="section-header">
-            <span className="section-title">{{ general: 'General', proyecto: 'Por proyecto', area: 'Por área', responsable: 'Por responsable' }[verPor]}</span>
+            <span className="section-title">{{ general: 'General', proyecto: 'Por proyecto', area: 'Por área', responsable: 'Por líder de proyecto' }[verPor]}</span>
             <span className="ayuda" style={{ display: 'flex', gap: 10, alignItems: 'center' }}>
-              {hayGrupos ? 'Clic en un renglón para ver sus proyectos' : verPor === 'proyecto' ? 'Clic en un mes para ver sus conceptos · ◌ = hay conceptos sin monto' : 'Suma de todos los proyectos filtrados'}
+              {hayGrupos ? 'Clic en un renglón para ver sus proyectos' : verPor === 'proyecto' ? 'Clic en un mes para ver sus conceptos' : 'Suma de todos los proyectos filtrados'}
               {hayGrupos && <button className="btn btn-sm btn-outline" onClick={() => setAbiertos(todosAbiertos ? new Set() : new Set(filas.map(x => x.k)))}>{todosAbiertos ? 'Contraer todo' : 'Desplegar todo'}</button>}
             </span>
           </div>
@@ -330,7 +363,7 @@ export default function Proyecciones() {
                           <span style={{ display: 'inline-flex', gap: 6, alignItems: 'center', fontWeight: 700 }}>
                             {x.hijos && <span className="flecha">{abierto ? '▾' : '▸'}</span>}{x.area && <Punto area={x.area} />}{x.nombre}
                           </span>
-                          {x.sub && <div className="sub" style={{ paddingLeft: x.hijos ? 16 : 0 }}>{x.sub}{x.hijos && verPor === 'area' ? ` · ${[...new Set(x.hijos.map(h => h.b.lider).filter(Boolean))].length} responsables` : ''}</div>}
+                          {x.sub && <div className="sub" style={{ paddingLeft: x.hijos ? 16 : 0 }}>{x.sub}{x.hijos && verPor === 'area' ? ` · ${[...new Set(x.hijos.map(h => h.b.lider).filter(Boolean))].length} líderes de proyecto` : ''}</div>}
                         </td>
                         {celdas(x, false)}
                         <td className="num" style={{ fontWeight: 700 }}>{corto(x.total)}</td>
@@ -516,7 +549,7 @@ export default function Proyecciones() {
       )}
       <div className="pestanas-proy" role="tablist">
         <button role="tab" aria-selected={tab === 'mes'} className={tab === 'mes' ? 'activa' : ''} onClick={() => setTab('mes')}>Por mes<span>qué se va a estimar y sus conceptos</span></button>
-        <button role="tab" aria-selected={tab === 'anio'} className={tab === 'anio' ? 'activa' : ''} onClick={() => setTab('anio')}>Resumen 3 / 12 meses<span>general, por proyecto, área o responsable</span></button>
+        <button role="tab" aria-selected={tab === 'anio'} className={tab === 'anio' ? 'activa' : ''} onClick={() => setTab('anio')}>Resumen 3 / 12 meses<span>general, por proyecto, área o líder de proyecto</span></button>
         <button role="tab" aria-selected={tab === 'baul'} className={tab === 'baul' ? 'activa' : ''} onClick={() => setTab('baul')}>🗂 Baúl de proyecciones<span>pasadas, versiones e historial</span></button>
       </div>
       {tab === 'mes' ? vistaMes : tab === 'anio' ? vistaAnio : vistaBaul}

@@ -170,15 +170,19 @@ export function calcularDesempeno(datos, hoy = new Date()) {
 
     const activo = p.status === 'Activo'
     if (activo) {
-      // Atrasos: conceptos cuya última proyección quedó en un mes que ya pasó y siguen sin cobrarse
-      // (si se reprogramaron a un mes futuro ya no cuentan como atraso)
+      // Atrasos (automáticos, con las proyecciones reales): conceptos cuya última proyección con monto quedó en un mes
+      // que ya pasó y siguen sin estimarse. Si se reprogramaron a un mes futuro ya no cuentan; lo proyectado sin monto no cuenta.
+      // La causa sale de la casilla "¿Atraso?" de la estimación más reciente que la tenga marcada.
       const ultima = new Map()
       for (const f of filas) if (f.concept_id && (!ultima.has(f.concept_id) || f.mes > ultima.get(f.concept_id).mes)) ultima.set(f.concept_id, f)
+      const causas = new Map()
+      for (const e of [...estimations].sort((a, b) => (a.number || 0) - (b.number || 0)))
+        for (const i of e.estimation_items || []) if (i.delayed) causas.set(i.concept_id, (i.cause || '').trim() || 'Marcado con atraso, sin causa')
       for (const f of ultima.values()) {
-        if (f.mes >= mesHoy) continue
+        if (f.mes >= mesHoy || !(+f.monto > 0)) continue
         const pend = pendienteId.get(f.concept_id)
         if (!pend) continue
-        atrasos.push({ proyecto: p, moneda, mes: f.mes, area: f.area, concepto: conceptoId.get(f.concept_id), monto: +f.monto || 0, sinMonto: !(+f.monto > 0), porEstimar: pend.porEstimar, meses: (+mesHoy.slice(0, 4) - +f.mes.slice(0, 4)) * 12 + (+mesHoy.slice(5) - +f.mes.slice(5)) })
+        atrasos.push({ proyecto: p, moneda, mes: f.mes, area: f.area, concepto: conceptoId.get(f.concept_id), monto: +f.monto, porEstimar: pend.porEstimar, causa: causas.get(f.concept_id) || '', lider: lideres[p.id] || '', meses: (+mesHoy.slice(0, 4) - +f.mes.slice(0, 4)) * 12 + (+mesHoy.slice(5) - +f.mes.slice(5)) })
       }
       // Calidad de captura
       for (const e of estimations) {
@@ -199,7 +203,7 @@ export function calcularDesempeno(datos, hoy = new Date()) {
     const proyectadoMes = proyectadoMeses[mes] || {}
     return {
       p, activo, moneda, lider: lideres[p.id] || '', avance, areaAvance: s.areaAvance,
-      responsablesArea: responsablesDe(p.id), cierre: p.end_date ? String(p.end_date).slice(0, 7) : null,
+      responsablesArea: responsablesDe(p.id), cierre: p.end_date ? String(p.end_date).slice(0, 7) : null, fechaCierre: p.end_date ? String(p.end_date).slice(0, 10) : null,
       conDescuento: s.totals.conDescuento, acumulado: s.acumGlobal, porEstimar,
       cobradoMeses, proyectadoMeses, cobradoMes, proyectadoMes,
       cobradoMesTotal: sumaArea(cobradoMes), proyectadoMesTotal: sumaArea(proyectadoMes),
@@ -288,6 +292,7 @@ export function calcularDesempeno(datos, hoy = new Date()) {
   const totales = {
     cobrado, proyectado, porEstimar, contratado, acumulado, horas, indirectas, habiles, capacidad,
     cumplimiento: (proyectado.MXN || 0) > 0 ? (cobrado.MXN || 0) / proyectado.MXN * 100 : null,
+    avance: (contratado.MXN || 0) > 0 ? (acumulado.MXN || 0) / contratado.MXN * 100 : null,
     pctIndirectas: horas > 0 ? indirectas / horas * 100 : 0,
     utilizacion: conHoras.length && capacidad > 0 ? horas / (conHoras.length * capacidad) * 100 : 0,
     porHora: horas > 0 ? (cobrado.MXN || 0) / horas : null,

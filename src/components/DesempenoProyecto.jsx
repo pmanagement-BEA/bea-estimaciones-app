@@ -12,6 +12,8 @@ import { num } from '../lib/track'
 
 export const DatosDesempeno = createContext(null)
 export const RecargaDesempeno = createContext(() => {})
+/** ¿Ve los $/h? Solo Dirección General. */
+export const VeDinero = createContext(false)
 
 const ETQ = { 'Consultoría': 'CV', 'Commissioning': 'CX', 'Modelación': 'ME' }
 const dinero = (n, moneda = 'MXN') => (n == null || isNaN(n) ? '—' : fmtMoney(Math.round(n), moneda).replace(/\.00$/, ''))
@@ -48,6 +50,7 @@ function Dato({ etiqueta, valor, nota, tono: t }) {
 
 export function ProyectoDetalle({ tpId, projectId, email, onAbrir, onCerrar, pestanaInicial = 'conceptos' }) {
   const datos = useContext(DatosDesempeno)
+  const veDinero = useContext(VeDinero)
   const d = useMemo(() => (datos ? detalleProyecto(datos, { tpId, projectId, email }) : null), [datos, tpId, projectId, email])
   const [areaSel, setAreaSel] = useState(null)
   const [pestana, setPestana] = useState(pestanaInicial)
@@ -112,10 +115,10 @@ export function ProyectoDetalle({ tpId, projectId, email, onAbrir, onCerrar, pes
       {a && (
         <div className="dsp-datos">
           <Dato etiqueta="H-H" valor={`${hrs(a.hh)} / ${hrs(a.presupuestoHH)}`} nota="acumuladas / presupuesto" />
-          <Dato etiqueta="$/h plan" valor={dinero(a.hhPresupuesto, d.moneda)} nota="contratado ÷ H-H" />
-          <Dato etiqueta="$/h real" valor={dinero(a.hhReal, d.moneda)} nota="cobrado ÷ H-H" tono={a.hhReal != null && a.hhPresupuesto ? tono(a.hhReal / a.hhPresupuesto) : ''} />
+          {veDinero && <Dato etiqueta="$/h plan" valor={dinero(a.hhPresupuesto, d.moneda)} nota="contratado ÷ H-H" />}
+          {veDinero && <Dato etiqueta="$/h real" valor={dinero(a.hhReal, d.moneda)} nota="estimado ÷ H-H" tono={a.hhReal != null && a.hhPresupuesto ? tono(a.hhReal / a.hhPresupuesto) : ''} />}
           <Dato etiqueta="Por cobrar" valor={dinero(a.porCobrar, d.moneda)} nota={`de ${dinero(a.contratado, d.moneda)}`} />
-          {a.hhNecesario != null && <Dato etiqueta="$/h para cerrar" valor={dinero(a.hhNecesario, d.moneda)} nota="lo que falta ÷ H-H restantes" />}
+          {veDinero && a.hhNecesario != null && <Dato etiqueta="$/h para cerrar" valor={dinero(a.hhNecesario, d.moneda)} nota="lo que falta ÷ H-H restantes" />}
           {a.alTerminar != null && <Dato etiqueta="Al terminar" valor={hrs(a.alTerminar)} nota="H-H a este ritmo" tono={a.presupuestoHH ? tono(a.presupuestoHH / a.alTerminar) : ''} />}
         </div>
       )}
@@ -295,6 +298,7 @@ export function MapeoActividades({ tpId }) {
 
 export function DesgloseConceptos({ tpId, email, meses = [], onAbrir, onCerrar }) {
   const datos = useContext(DatosDesempeno)
+  const veDinero = useContext(VeDinero)
   const clavMeses = meses.join(',')
   const d = useMemo(() => (datos ? detalleProyecto(datos, { tpId, email, meses: clavMeses ? clavMeses.split(',') : undefined }) : null), [datos, tpId, email, clavMeses])
   const [todos, setTodos] = useState(false)
@@ -339,13 +343,13 @@ export function DesgloseConceptos({ tpId, email, meses = [], onAbrir, onCerrar }
       <div className="dsp-datos">
         <Dato etiqueta="Sus horas" valor={hrs(horasPeriodo, 1)} nota={meses.length > 1 ? 'últimos 12 meses' : textoMes(datos.mes)} />
         <Dato etiqueta="Con concepto" valor={hrs(hConcepto, 1)} nota={hLigadas > 0.05 ? `${hrs(hLigadas, 1)} ligadas desde Toggl` : horasPeriodo > 0 ? `${pct(hConcepto / horasPeriodo)} de sus horas` : 'registradas en Track'} />
-        <Dato etiqueta="Cobrado de esos conceptos" valor={dinero(cobConcepto, d.moneda)} />
-        <Dato etiqueta="$/h real" valor={dinero(phReal, d.moneda)} nota="cobrado ÷ horas" tono={phReal != null && phPlan ? tono(phReal / phPlan) : ''} />
-        {phPlan != null && <Dato etiqueta="$/h plan" valor={dinero(phPlan, d.moneda)} nota="contratado ÷ H-H (RC-OP-43)" />}
+        <Dato etiqueta="Estimado de esos conceptos" valor={dinero(cobConcepto, d.moneda)} />
+        {veDinero && <Dato etiqueta="$/h real" valor={dinero(phReal, d.moneda)} nota="estimado ÷ horas" tono={phReal != null && phPlan ? tono(phReal / phPlan) : ''} />}
+        {veDinero && phPlan != null && <Dato etiqueta="$/h plan" valor={dinero(phPlan, d.moneda)} nota="contratado ÷ H-H (RC-OP-43)" />}
       </div>
 
       <ul className="dsp-lista-h">
-        <li className="cab"><span>En qué</span><span>Horas</span><span>Cobrado</span><span>$/h</span></li>
+        <li className="cab"><span>En qué</span><span>Horas</span><span>Estimado</span><span>{veDinero ? '$/h' : ''}</span></li>
         {conHoras.map(c => {
           const plan = planDe(c.area)
           const ph = c.porHora ?? c.porHoraPotencial
@@ -355,7 +359,7 @@ export function DesgloseConceptos({ tpId, email, meses = [], onAbrir, onCerrar }
               <span className="que" title={`${c.descripcion} · ${c.disciplina}`}><b style={{ borderColor: COLOR_AREA[c.area] }}>{c.key}</b>{c.descripcion}</span>
               <span className="h" title={origenTexto(c)}><i style={{ width: `${c.horas / maxH * 90}px` }} />{hrs(c.horas, 1)}{c.horasEstimadas > c.horas / 2 && <small className="dsp-est">est.</small>}</span>
               <span className="n">{c.cobrado > 0.5 ? dinero(c.cobrado, c.moneda) : <span className="sub">por cobrar</span>}</span>
-              <span className={`n ${tono(rel)}`} title={plan ? `Plan ${dinero(plan, c.moneda)}/h` : ''}>{ph != null ? <>{dinero(ph, c.moneda)}{c.porHora == null && <small> pot.</small>}{rel != null && (rel >= 1 ? ' ▲' : ' ▼')}</> : '—'}</span>
+              <span className={`n ${tono(rel)}`} title={veDinero && plan ? `Plan ${dinero(plan, c.moneda)}/h` : ''}>{!veDinero ? '' : ph != null ? <>{dinero(ph, c.moneda)}{c.porHora == null && <small> pot.</small>}{rel != null && (rel >= 1 ? ' ▲' : ' ▼')}</> : '—'}</span>
             </li>
           )
         })}
