@@ -199,6 +199,7 @@ export default function AdminAusencias({ yo, motivos, recargarMotivos, nombres, 
   const hoy = diaIso()
 
   async function cargar() {
+    window.dispatchEvent(new Event('bea:avisos'))
     try { setDatos(await cargarAusencias()) } catch (e) { toast('No se pudo cargar: ' + e.message, true); setDatos({ ausencias: [], asignaciones: [] }) }
   }
   useEffect(() => { cargar() }, [])

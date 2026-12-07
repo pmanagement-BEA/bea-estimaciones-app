@@ -401,6 +401,12 @@ input[type="checkbox"]{width:16px;height:16px;cursor:pointer;accent-color:var(--
 .tabla-anio .fila-grupo:hover td{background:#EAF1FB}
 .tabla-anio .fila-grupo .flecha{display:inline-block;width:10px;color:var(--text-muted)}
 .tabla-anio .fila-hijo td{border-top:1px dashed var(--border)}
+.tabla-anio .proy-desplegable{cursor:pointer;display:inline-flex;align-items:baseline;gap:4px}
+.tabla-anio .proy-desplegable .flecha{display:inline-block;width:10px;color:var(--text-muted)}
+.tabla-anio .proy-desplegable:hover .nombre{text-decoration:underline}
+.tabla-anio .ir-proyecto{margin-left:6px;color:var(--text-muted);font-size:12px;padding:0 4px;border-radius:4px}
+.tabla-anio .ir-proyecto:hover{color:var(--green-dark);background:var(--surface-2)}
+.tabla-anio .fila-concepto td{font-size:11.5px;color:var(--text-soft);border-top:1px dotted var(--border);padding-top:5px;padding-bottom:5px}
 .intro-baul{background:var(--panel);border:1px solid var(--border);border-radius:10px;padding:10px 14px;font-size:13px;color:var(--text);margin-bottom:12px}
 .subpestanas{display:flex;gap:6px;margin-bottom:12px;flex-wrap:wrap}
 .subpestanas button{border:1px solid var(--border);background:var(--card);border-radius:999px;padding:5px 14px;font:inherit;font-size:13px;cursor:pointer;color:var(--text-muted)}
@@ -1452,19 +1458,29 @@ input[type=color]{width:34px;height:30px;border:1px solid var(--border);border-r
 
 /* Winter / Summer break (Calendario de BEA) */
 .chip-temporada{font-size:10px;border-radius:999px;padding:1px 8px;font-weight:700;color:#fff}
-.chip-temporada.winter{background:#0EA5E9}
-.chip-temporada.summer{background:#F59E0B}
-.cal-anual .d.temp.winter{background:#E0F2FE;color:#0369A1;font-weight:700;box-shadow:inset 0 -3px 0 #0EA5E9}
-.cal-anual .d.temp.summer{background:#FEF3C7;color:#B45309;font-weight:700;box-shadow:inset 0 -3px 0 #F59E0B}
-:root[data-theme=dark] .cal-anual .d.temp.winter{background:rgba(14,165,233,.22);color:#7DD3FC}
-:root[data-theme=dark] .cal-anual .d.temp.summer{background:rgba(245,158,11,.22);color:#FCD34D}
-.plan .temp.winter{background:#E0F2FE;box-shadow:inset 0 3px 0 #0EA5E9}
-.plan .temp.summer{background:#FEF3C7;box-shadow:inset 0 3px 0 #F59E0B}
-:root[data-theme=dark] .plan .temp.winter{background:rgba(14,165,233,.16)}
-:root[data-theme=dark] .plan .temp.summer{background:rgba(245,158,11,.16)}
+.chip-temporada.winter,.chip-temporada.summer{background:#F97316}
+.cal-anual .d.temp.winter,.cal-anual .d.temp.summer{background:#FFEDD5;color:#C2410C;font-weight:700;box-shadow:inset 0 -3px 0 #F97316}
+:root[data-theme=dark] .cal-anual .d.temp.winter,:root[data-theme=dark] .cal-anual .d.temp.summer{background:rgba(249,115,22,.24);color:#FDBA74}
+.plan .temp.winter,.plan .temp.summer{background:#FFEDD5;box-shadow:inset 0 3px 0 #F97316}
+:root[data-theme=dark] .plan .temp.winter,:root[data-theme=dark] .plan .temp.summer{background:rgba(249,115,22,.18)}
 .plan td.aus.temp{background:var(--c)}
-.leyenda i.temp.winter{background:#0EA5E9}
-.leyenda i.temp.summer{background:#F59E0B}
+.leyenda i.temp.winter,.leyenda i.temp.summer{background:#F97316}
+/* Opciones de Winter / Summer break por elegir: parpadean */
+@keyframes parpadeo-temp{0%,100%{background:#F97316;color:#fff;box-shadow:0 0 0 2px #F97316}50%{background:#FFEDD5;color:#C2410C;box-shadow:0 0 0 2px rgba(249,115,22,.25)}}
+.cal-anual .d.opcion{animation:parpadeo-temp 1.1s ease-in-out infinite;border-radius:5px;cursor:pointer}
+@media (prefers-reduced-motion:reduce){.cal-anual .d.opcion{animation:none;background:#F97316;color:#fff;outline:2px dashed #C2410C}}
+.elegir-temporada{display:flex;gap:16px;align-items:center;justify-content:space-between;flex-wrap:wrap;margin:0 0 14px;padding:14px 18px;border-radius:12px;background:#FFF7ED;border:2px solid #F97316}
+:root[data-theme=dark] .elegir-temporada{background:rgba(249,115,22,.12)}
+.elegir-temporada .txt{display:flex;flex-direction:column;gap:3px}
+.elegir-temporada .txt b{font-size:16px;color:#C2410C}
+:root[data-theme=dark] .elegir-temporada .txt b{color:#FDBA74}
+.elegir-temporada .txt span{font-size:13px;color:var(--text-soft)}
+.elegir-temporada .opciones{display:flex;gap:8px;flex-wrap:wrap}
+.elegir-temporada .opcion-temp{background:#F97316;color:#fff;font-weight:700;border-radius:9px;padding:8px 14px}
+.elegir-temporada .opcion-temp:hover{background:#EA580C}
+.elegir-temporada .opcion-temp small{font-weight:500;opacity:.85;margin-left:4px}
+.temporada-elegida{margin:0 0 14px;padding:10px 14px;border-radius:10px;background:#FFF7ED;border:1px solid #FDBA74;font-size:13px;display:flex;gap:6px;align-items:center;flex-wrap:wrap}
+:root[data-theme=dark] .temporada-elegida{background:rgba(249,115,22,.1);border-color:rgba(249,115,22,.4)}
 
 /* Proyecciones: tarjetas plegables (coordinación), ojito, estado y cuenta regresiva */
 .tarjeta-proy.plegable .cab{cursor:pointer;border-radius:8px}
@@ -1501,3 +1517,33 @@ input[type=color]{width:34px;height:30px;border:1px solid var(--border);border-r
 .dsp-errores{border-left:4px solid #F59E0B}
 .dsp-errores h3{display:flex;align-items:center;gap:6px}
 .dsp-pct{font-size:9px;fill:var(--text-muted)}
+
+/* Campana de avisos (barra de arriba) */
+.tb-avisos{position:relative}
+.tb-campana{position:relative;font-size:15px}
+.tb-campana .tb-num{position:absolute;top:-4px;right:-4px;min-width:17px;height:17px;padding:0 4px;border-radius:9px;background:#F97316;color:#fff;font-size:10.5px;font-weight:800;display:grid;place-items:center;line-height:1}
+.tb-avisos-lista{position:absolute;right:0;top:calc(100% + 8px);z-index:80;min-width:300px;background:var(--card);border:1px solid var(--border);border-radius:12px;box-shadow:var(--shadow-lg);padding:6px;display:flex;flex-direction:column}
+.tb-avisos-lista button{display:flex;justify-content:space-between;align-items:center;gap:10px;text-align:left;padding:10px 12px;border-radius:8px;font-size:13px;color:var(--text)}
+.tb-avisos-lista button:hover{background:var(--surface-2)}
+.tb-avisos-lista .ir{color:var(--text-muted)}
+
+/* Manual de uso */
+.manual{max-width:1100px}
+.manual-intro{color:var(--text-soft);margin:-4px 0 14px}
+.manual-indice{position:sticky;top:78px;z-index:5;display:flex;gap:6px;flex-wrap:wrap;padding:8px;margin-bottom:16px;background:var(--card);border:1px solid var(--border);border-radius:12px;box-shadow:var(--shadow-sm)}
+.manual-indice a{padding:6px 12px;border-radius:8px;font-weight:600;font-size:13px;color:var(--text-soft);text-decoration:none}
+.manual-indice a:hover{background:var(--surface-2)}
+.manual-indice a.activa{background:var(--green);color:#fff}
+.manual-sec{margin-bottom:16px;padding:22px 26px;scroll-margin-top:130px}
+.manual-sec h2{font-size:22px;margin:0 0 8px}
+.manual-sec h3{font-size:16px;margin:18px 0 6px}
+.manual-sec p,.manual-sec li{line-height:1.6}
+.manual-sec ol,.manual-sec ul{padding-left:22px}
+.manual-sec table{font-size:13px}
+.manual-videos{display:grid;grid-template-columns:repeat(auto-fit,minmax(320px,1fr));gap:16px;margin-top:16px}
+.manual-videos.tres{grid-template-columns:repeat(auto-fit,minmax(280px,1fr))}
+.manual-video{margin:0}
+.manual-video video{width:100%;aspect-ratio:16/9;border-radius:10px;background:#0D1B2A;display:block}
+.manual-video figcaption{font-size:13px;color:var(--text-soft);margin-top:6px}
+.manual-naranja{background:#F97316;color:#fff;padding:0 6px;border-radius:4px;font-weight:700}
+.tb-redondo.activo{background:var(--green);color:#fff}
