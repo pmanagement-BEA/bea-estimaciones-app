@@ -1,8 +1,8 @@
 import { useEffect, useMemo, useState } from 'react'
 import { supabase } from '../../lib/supabase'
 import { toast } from '../Toast'
-import { diaIso, textoDia } from '../../lib/checador'
-import { ESTADOS, textoEstado, diasLaborables, textoDias, saldo, cargarAusencias } from '../../lib/ausencias'
+import { diaIso, textoDia, diasBea, TEMPORADAS } from '../../lib/checador'
+import { ESTADOS, textoEstado, diasLaborables, textoDias, saldo, cargarAusencias, temporadasDe, elegirTemporada } from '../../lib/ausencias'
 import { Anillo, CalendarioAnual } from './Calendarios'
 
 const fechaCorta = f => `${textoDia(f)} ${f.slice(0, 4)}`
@@ -122,6 +122,57 @@ export function ListaSolicitudes({ lista, motivosPorId, nombres = {}, mostrarPer
   )
 }
 
+/**
+ * Aviso para elegir el Winter / Summer break: una opción por botón. Al elegir se manda la solicitud a RH.
+ * Mientras no elija, las opciones parpadean en su calendario.
+ */
+const rango = o => (o.inicio === o.fin ? textoDia(o.inicio) : `${textoDia(o.inicio)} – ${textoDia(o.fin)}`)
+/** Pide confirmación y manda la opción elegida a RH. true si se mandó. */
+export async function confirmarTemporada(t, o) {
+  const n = diasLaborables(o.inicio, o.fin)
+  if (!window.confirm(`¿Elegir ${t.nombre} del ${rango(o)} (${textoDias(n)})? Se manda a RH para aprobarlo.`)) return false
+  try { await elegirTemporada(t, o) } catch (e) { toast(e.message, true); return false }
+  toast(`${t.nombre}: elegiste ${rango(o)} ✓ RH ya lo tiene para aprobar`)
+  window.dispatchEvent(new Event('bea:avisos'))
+  return true
+}
+
+export function ElegirTemporadas({ temporadas, alElegir }) {
+  const [enviando, setEnviando] = useState(null)
+  const porElegir = temporadas.filter(t => !t.elegida)
+  const elegidas = temporadas.filter(t => t.elegida)
+  if (!temporadas.length) return null
+  async function elegir(t, o) {
+    setEnviando(o.inicio)
+    if (await confirmarTemporada(t, o)) alElegir?.()
+    setEnviando(null)
+  }
+  return (
+    <>
+      {porElegir.map(t => (
+        <section key={t.clave} className="elegir-temporada" aria-live="polite">
+          <div className="txt">
+            <b>{TEMPORADAS[t.tipo]?.icono} Elige tu {t.nombre}</b>
+            <span>{t.opciones.length > 1 ? `Hay ${t.opciones.length} opciones; escoge una aquí o picando un día que parpadea en tu calendario.` : 'Confirma que lo tomas aquí o picando el día que parpadea en tu calendario.'} Al elegir, le llega a RH para aprobarlo.</span>
+          </div>
+          <div className="opciones">
+            {t.opciones.map(o => (
+              <button key={o.inicio} className="btn btn-sm opcion-temp" disabled={!!enviando} onClick={() => elegir(t, o)}>
+                {enviando === o.inicio ? 'Enviando…' : <>{rango(o)} <small>{textoDias(diasLaborables(o.inicio, o.fin))}</small></>}
+              </button>
+            ))}
+          </div>
+        </section>
+      ))}
+      {elegidas.map(t => (
+        <div key={t.clave} className="temporada-elegida">
+          {TEMPORADAS[t.tipo]?.icono} {t.nombre}: elegiste <b><Periodo a={t.elegida} /></b> · <ChipEstado a={t.elegida} />
+        </div>
+      ))}
+    </>
+  )
+}
+
 /** Vista de la persona: saldos, solicitar y sus solicitudes. */
 export default function MisAusencias({ email, motivos, nombres }) {
   const [datos, setDatos] = useState(null)
@@ -143,6 +194,9 @@ export default function MisAusencias({ email, motivos, nombres }) {
   }
 
   if (!datos) return <div className="vacio-chk">Cargando…</div>
+  const temporadas = temporadasDe(diasBea(), datos.ausencias, motivos, hoy)
+  const opcionesPorDia = {}
+  for (const t of temporadas.filter(x => !x.elegida)) for (const o of t.opciones) for (const f of o.fechas) opcionesPorDia[f] = { t, o }
   const conSaldo = motivos.filter(m => m.con_saldo)
   const lista = datos.ausencias.filter(a => filtro === 'todas' || (filtro === 'vigentes' ? ['pendiente', 'aprobada'].includes(a.estado) && a.fin >= hoy : a.estado === filtro || (filtro === 'pasadas' && a.fin < hoy)))
   const proximas = datos.ausencias.filter(a => a.estado === 'aprobada' && a.fin >= hoy).sort((x, y) => x.inicio.localeCompare(y.inicio))
@@ -175,7 +229,10 @@ export default function MisAusencias({ email, motivos, nombres }) {
         <button className="btn btn-primary vac-pedir" onClick={() => setNueva(true)}>＋ Solicitar ausencia</button>
       </section>
 
-      <CalendarioAnual ausencias={datos.ausencias} motivosPorId={motivosPorId} />
+      <ElegirTemporadas temporadas={temporadas} alElegir={cargar} />
+
+      <CalendarioAnual ausencias={datos.ausencias} motivosPorId={motivosPorId} opciones={opcionesPorDia}
+        alElegirDia={async f => { const x = opcionesPorDia[f]; if (x && await confirmarTemporada(x.t, x.o)) cargar() }} />
 
       <div className="section-header" style={{ marginTop: 18 }}><span className="section-title">Mis solicitudes</span></div>
       <div className="filtros-rh">

@@ -358,7 +358,8 @@ function CalendarioBea({ dias, alCambiar }) {
       <div className="section-header" style={{ marginTop: 4 }}><span className="section-title">📅 Calendario de BEA</span></div>
       <p className="ayuda" style={{ margin: '0 0 10px' }}>
         Además de los festivos de ley. <strong>Festivo</strong>: no se trabaja (no cuenta en horas esperadas). <strong>Evento</strong>: día normal, solo se marca.{' '}
-        <strong>Winter / Summer break</strong>: un periodo que todos ven en color en su calendario de vacaciones y en el planificador, para que planeen alrededor de él.
+        <strong>Winter / Summer break</strong>: un periodo en naranja en el calendario de todos. Para dar a elegir, agrega varios periodos con el mismo nombre
+        (p. ej. 21–22 dic y 28–29 dic): a cada persona le parpadean las opciones hasta que elige una, y su elección llega a Por aprobar.
       </p>
       <div className="cal-bea-alta">
         <select value={nuevo.tipo} onChange={e => setNuevo(n => ({ ...n, tipo: e.target.value }))} aria-label="Tipo">
@@ -376,7 +377,10 @@ function CalendarioBea({ dias, alCambiar }) {
           <li key={g.fecha} className={g.hasta < hoy ? 'pasado' : ''}>
             <span className="fecha">{textoDia(g.fecha)}{g.fechas.length > 1 ? ` – ${textoDia(g.hasta)}` : ''} {g.hasta.slice(0, 4)}</span>
             <span className={g.tipo === 'festivo' ? 'chip-tipo' : TEMPORADAS[g.tipo] ? `chip-temporada ${g.tipo}` : 'chip-evento'}>{TEMPORADAS[g.tipo]?.nombre || g.tipo}</span>
-            <span className="nombre">{g.nombre}{g.fechas.length > 1 ? <span className="sub"> · {g.fechas.length} días</span> : ''}</span>
+            <span className="nombre">{g.nombre}{g.fechas.length > 1 ? <span className="sub"> · {g.fechas.length} días</span> : ''}{TEMPORADAS[g.tipo] && (() => {
+              const ops = grupos.filter(x => x.tipo === g.tipo && x.nombre === g.nombre && x.hasta >= hoy)
+              return ops.length > 1 && g.hasta >= hoy ? <span className="sub"> · opción {ops.indexOf(g) + 1} de {ops.length}</span> : null
+            })()}</span>
             <button className="quitar" onClick={() => quitar(g)} aria-label={`Quitar ${g.nombre}`}>✕</button>
           </li>
         ))}
@@ -395,7 +399,9 @@ export default function Checador() {
   const [params, setParams] = useSearchParams()
   const tab = params.get('tab') || 'mio'
   const setTab = t => setParams(t === 'mio' ? {} : { tab: t }, { replace: true })
-  const [sub, setSub] = useState('presencia')
+  const [sub, setSub] = useState(() => params.get('sub') || 'presencia')
+  const subPedida = params.get('sub')
+  useEffect(() => { if (subPedida) setSub(subPedida) }, [subPedida, params])
 
   const [gente, setGente] = useState([])
   const [calendario, setCalendario] = useState(null)

@@ -23,6 +23,7 @@ import Track from './pages/Track'
 import Checador from './pages/Checador'
 import Desempeno from './pages/Desempeno'
 import ReporteCx from './pages/ReporteCx'
+import Manual from './pages/Manual'
 
 function PrivateRoute({ children }) {
   const { session, loading } = useAuth()
@@ -70,6 +71,7 @@ export default function App() {
         <Route path="/projects/:id/aditivas" element={<PrivateRoute><Aditivas /></PrivateRoute>} />
         <Route path="/projects/:id/aditivas/new" element={<PrivateRoute><AditivaForm /></PrivateRoute>} />
         <Route path="/projects/:id/aditivas/:adId/edit" element={<PrivateRoute><AditivaForm /></PrivateRoute>} />
+        <Route path="/manual" element={<PrivateRoute><Manual /></PrivateRoute>} />
         <Route path="*" element={<Navigate to="/" replace />} />
       </Routes>
       </div>

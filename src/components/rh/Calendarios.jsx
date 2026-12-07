@@ -32,7 +32,7 @@ const LeyendaTemporadas = ({ dias }) => temporadasEn(dias).map(t => <span key={t
 const ausenciaDel = (ausencias, f) => ausencias.find(a => ['aprobada', 'pendiente'].includes(a.estado) && a.inicio <= f && a.fin >= f)
 
 /** Calendario del año de una persona (como el de Woffu): ausencias en su color, festivos y fines de semana. */
-export function CalendarioAnual({ ausencias, motivosPorId }) {
+export function CalendarioAnual({ ausencias, motivosPorId, opciones = {}, alElegirDia = null }) {
   const hoy = diaIso()
   const [anio, setAnio] = useState(+hoy.slice(0, 4))
   const usados = [...new Set(ausencias.filter(a => ['aprobada', 'pendiente'].includes(a.estado) && (a.inicio.startsWith(anio) || a.fin.startsWith(anio))).map(a => a.motivo_id))]
@@ -62,10 +62,11 @@ export function CalendarioAnual({ ausencias, motivosPorId }) {
                   const a = ausenciaDel(ausencias, f), t = tipoDia(f), mo = a && motivosPorId[a.motivo_id]
                   const cuenta = a && t === 'laborable'
                   const temp = temporadaDia(f)
-                  const titulo = [textoDiaLargo(f), t === 'festivo' || temp ? nombreDia(f) : '', mo ? `${mo.nombre}${a.estado === 'pendiente' ? ' (por aprobar)' : ''}` : ''].filter(Boolean).join(' · ')
+                  const op = !a && opciones[f]
+                  const titulo = [textoDiaLargo(f), t === 'festivo' || temp ? nombreDia(f) : '', mo ? `${mo.nombre}${a.estado === 'pendiente' ? ' (por aprobar)' : ''}` : '', op ? 'Opción por elegir: pica para elegirla' : ''].filter(Boolean).join(' · ')
                   return (
-                    <span key={f} title={titulo}
-                      className={`d ${t} ${temp ? `temp ${temp}` : ''} ${f === hoy ? 'hoy' : ''} ${cuenta ? 'aus' : ''} ${cuenta && a.estado === 'pendiente' ? 'pend' : ''}`}
+                    <span key={f} title={titulo} {...(op && alElegirDia ? { role: 'button', tabIndex: 0, onClick: () => alElegirDia(f), onKeyDown: e => e.key === 'Enter' && alElegirDia(f) } : {})}
+                      className={`d ${t} ${temp ? `temp ${temp}` : ''} ${op ? 'opcion' : ''} ${f === hoy ? 'hoy' : ''} ${cuenta ? 'aus' : ''} ${cuenta && a.estado === 'pendiente' ? 'pend' : ''}`}
                       style={cuenta ? { '--c': mo?.color || '#8B5CF6' } : undefined}>{+f.slice(8)}</span>
                   )
                 })}

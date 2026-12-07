@@ -56,7 +56,7 @@ export default function Proyecciones() {
   const [nueva, setNueva] = useState(null) // { project_id?, mes? } mientras se captura una proyección
   // Resumen
   const [horizonte, setHorizonte] = useState(12) // 3 | 12 meses
-  const [verPor, setVerPor] = useState('proyecto') // general | proyecto | area | responsable (líder de proyecto)
+  const [verPor, setVerPor] = useState('proyecto') // general | proyecto | area | responsable (líder de proyecto) | persona (quien proyectó)
   const [tarjetasAbiertas, setTarjetasAbiertas] = useState(() => new Set())
   const alternarTarjeta = id => setTarjetasAbiertas(s => { const n = new Set(s); if (n.has(id)) n.delete(id); else n.add(id); return n })
   const [abiertos, setAbiertos] = useState(() => new Set())
@@ -274,13 +274,29 @@ export default function Proyecciones() {
     const total = Object.values(totalArea).reduce((x, v) => x + v, 0)
     const ir = (b, m) => { setMes(m); setBuscar(b.p.name.split(/[-_ ]/)[0]); setTab('mes'); window.scrollTo(0, 0) }
 
-    // Renglón de un proyecto (opcional: solo un área)
-    const filaProyecto = (b, soloArea) => {
-      const fs = soloArea ? b.filas.filter(f => f.area === soloArea) : b.filas
+    // Renglón de un proyecto (opcional: solo un área o solo lo que proyectó una persona)
+    const filaProyecto = (b, soloArea, soloPersona) => {
+      const fs = b.filas.filter(f => (!soloArea || f.area === soloArea) && (!soloPersona || nombre(f.creado_por) === soloPersona))
       const porMes = Object.fromEntries(meses.map(m => [m, fs.reduce((s, f) => s + (f.mes === m && !sinMonto(f) ? +f.monto || 0 : 0), 0)]))
       const sin = Object.fromEntries(meses.map(m => [m, fs.some(f => f.mes === m && sinMonto(f))]))
       const equipo = (datos.equipos[b.p.id] || []).join(' · ')
-      return { k: `${soloArea || ''}|${b.p.id}`, b, nombre: b.p.name, sub: [b.lider ? `Líder de proyecto: ${b.lider}` : 'Sin líder de proyecto', equipo].filter(Boolean).join(' · '), porMes, sin, total: Object.values(porMes).reduce((s, v) => s + v, 0) }
+      return { k: `${soloArea || ''}|${soloPersona || ''}|${b.p.id}`, b, fs, nombre: b.p.name, sub: [b.lider ? `Líder de proyecto: ${b.lider}` : 'Sin líder de proyecto', equipo].filter(Boolean).join(' · '), porMes, sin, total: Object.values(porMes).reduce((s, v) => s + v, 0) }
+    }
+    // Conceptos de un renglón de proyecto, mes por mes (los que no tienen monto no salen)
+    const conceptosFila = x => {
+      const out = new Map()
+      for (const f of x.fs) {
+        if (!meses.includes(f.mes) || sinMonto(f)) continue
+        const k = f.concept_id || `${f.area}|${f.descripcion}`
+        const info = f.concept_id && datos.conceptos.get(f.concept_id)
+        const o = out.get(k) || { k: `${x.k}|${k}`, area: f.area, clave: info ? info.c.key : '', texto: info ? info.c.description : f.descripcion, orden: info ? info.orden : 1e9, porMes: {}, total: 0, quien: new Set() }
+        o.porMes[f.mes] = (o.porMes[f.mes] || 0) + (+f.monto || 0)
+        o.total += +f.monto || 0
+        o.quien.add(nombre(f.creado_por))
+        out.set(k, o)
+      }
+      return [...out.values()].filter(o => o.total > 0)
+        .sort((a, b) => AREAS.indexOf(a.area) - AREAS.indexOf(b.area) || a.orden - b.orden || String(a.clave).localeCompare(String(b.clave), 'es', { numeric: true }))
     }
     const conAlgo = x => x.total > 0
     const porTotal = (a, b) => b.total - a.total
@@ -298,6 +314,10 @@ export default function Proyecciones() {
       const g = new Map()
       for (const x of proyectos) { const k = x.b.lider || 'Sin líder de proyecto'; g.set(k, [...(g.get(k) || []), x]) }
       filas = [...g.entries()].map(([k, hs]) => grupo(`resp|${k}`, k, hs)).sort(porTotal)
+    } else if (verPor === 'persona') {
+      // Todas las personas que tienen algo proyectado (quien capturó la proyección), no solo los líderes
+      const personas = [...new Set(base.flatMap(b => b.filas.filter(f => meses.includes(f.mes) && !sinMonto(f)).map(f => nombre(f.creado_por))))]
+      filas = personas.map(n => grupo(`pers|${n}`, n || 'Sin nombre', base.map(b => filaProyecto(b, null, n)).filter(conAlgo))).filter(conAlgo).sort(porTotal)
     } else if (verPor === 'general') {
       filas = areas.map(a => ({ k: `gen|${a}`, nombre: a, area: a, porMes: Object.fromEntries(meses.map(m => [m, proyectado[m]?.[a] || 0])), sin: {}, total: totalArea[a] })).filter(x => x.total > 0)
     } else filas = proyectos
@@ -312,14 +332,39 @@ export default function Proyecciones() {
         {corto(x.porMes[m])}
       </td>
     ))
-    const renglonProyecto = (x, hijo) => (
-      <tr key={x.k} className={hijo ? 'fila-hijo' : undefined}>
-        <td style={hijo ? { paddingLeft: 26 } : undefined}><a className="nombre" onClick={abrir(x.b.p)}>{x.b.p.name}</a><div className="sub">{x.sub}</div></td>
-        {celdas(x, true)}
-        <td className="num" style={{ fontWeight: 700 }}>{corto(x.total)}</td>
-      </tr>
-    )
-    const titulo = { general: 'Área', proyecto: 'Proyecto', area: 'Área / proyecto', responsable: 'Líder de proyecto / proyecto' }[verPor]
+    // Clic en el nombre del proyecto: despliega ahí mismo sus conceptos
+    const renglonProyecto = (x, hijo) => {
+      const kc = `conc|${x.k}`
+      const abierto = abiertos.has(kc)
+      const sangria = hijo ? 26 : 10
+      return (
+        <Fragment key={x.k}>
+          <tr className={hijo ? 'fila-hijo' : undefined}>
+            <td style={{ paddingLeft: sangria }}>
+              <span className="proy-desplegable" role="button" tabIndex={0} aria-expanded={abierto} title={abierto ? 'Ocultar conceptos' : 'Ver sus conceptos'}
+                onClick={() => alternar(kc)} onKeyDown={e => e.key === 'Enter' && alternar(kc)}>
+                <span className="flecha">{abierto ? '▾' : '▸'}</span> <span className="nombre">{x.b.p.name}</span>
+              </span>
+              <button type="button" className="ir-proyecto" onClick={abrir(x.b.p)} title="Abrir las proyecciones del proyecto" aria-label={`Abrir ${x.b.p.name}`}>↗</button>
+              <div className="sub" style={{ paddingLeft: 16 }}>{x.sub}</div>
+            </td>
+            {celdas(x, true)}
+            <td className="num" style={{ fontWeight: 700 }}>{corto(x.total)}</td>
+          </tr>
+          {abierto && conceptosFila(x).map(c => (
+            <tr key={c.k} className="fila-concepto">
+              <td style={{ paddingLeft: sangria + 34 }}>
+                <span style={{ display: 'inline-flex', gap: 6, alignItems: 'baseline' }}><Punto area={c.area} /><span>{c.clave && <strong>{c.clave} </strong>}{c.texto || '—'}</span></span>
+                {c.quien.size > 0 && <div className="sub" style={{ paddingLeft: 14 }}>{[...c.quien].filter(Boolean).join(', ')}</div>}
+              </td>
+              {meses.map(m => <td key={m} className="num">{corto(c.porMes[m] || 0)}</td>)}
+              <td className="num">{corto(c.total)}</td>
+            </tr>
+          ))}
+        </Fragment>
+      )
+    }
+    const titulo = { general: 'Área', proyecto: 'Proyecto', area: 'Área / proyecto', responsable: 'Líder de proyecto / proyecto', persona: 'Persona / proyecto' }[verPor]
 
     return (
       <>
@@ -328,7 +373,7 @@ export default function Proyecciones() {
             {[3, 12].map(h => <button key={h} className={horizonte === h ? 'activa' : ''} onClick={() => setHorizonte(h)}>{h} meses</button>)}
           </div>
           <div className="subpestanas" style={{ margin: 0 }} role="group" aria-label="Ver por">
-            {[['general', 'General'], ['proyecto', 'Por proyecto'], ['area', 'Por área'], ['responsable', 'Por líder de proyecto']].map(([k, t]) => <button key={k} className={verPor === k ? 'activa' : ''} onClick={() => setVerPor(k)}>{t}</button>)}
+            {[['general', 'General'], ['proyecto', 'Por proyecto'], ['area', 'Por área'], ['responsable', 'Por líder de proyecto'], ['persona', 'Por persona']].map(([k, t]) => <button key={k} className={verPor === k ? 'activa' : ''} onClick={() => setVerPor(k)}>{t}</button>)}
           </div>
         </div>
         {filtros}
@@ -342,9 +387,9 @@ export default function Proyecciones() {
         </div>
         <div className="card">
           <div className="section-header">
-            <span className="section-title">{{ general: 'General', proyecto: 'Por proyecto', area: 'Por área', responsable: 'Por líder de proyecto' }[verPor]}</span>
+            <span className="section-title">{{ general: 'General', proyecto: 'Por proyecto', area: 'Por área', responsable: 'Por líder de proyecto', persona: 'Por persona' }[verPor]}</span>
             <span className="ayuda" style={{ display: 'flex', gap: 10, alignItems: 'center' }}>
-              {hayGrupos ? 'Clic en un renglón para ver sus proyectos' : verPor === 'proyecto' ? 'Clic en un mes para ver sus conceptos' : 'Suma de todos los proyectos filtrados'}
+              {hayGrupos ? 'Clic en un renglón para ver sus proyectos y en un proyecto para ver sus conceptos' : verPor === 'proyecto' ? 'Clic en un proyecto para ver sus conceptos' : 'Suma de todos los proyectos filtrados'}
               {hayGrupos && <button className="btn btn-sm btn-outline" onClick={() => setAbiertos(todosAbiertos ? new Set() : new Set(filas.map(x => x.k)))}>{todosAbiertos ? 'Contraer todo' : 'Desplegar todo'}</button>}
             </span>
           </div>

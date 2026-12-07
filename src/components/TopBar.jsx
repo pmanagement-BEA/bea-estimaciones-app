@@ -2,6 +2,7 @@ import { useState } from 'react'
 import { aplicarTema, temaGuardado } from '../lib/tema'
 import { useLocation, useNavigate } from 'react-router-dom'
 import { seccionDe } from '../lib/secciones'
+import Avisos from './Avisos'
 
 // Barra de arriba sencilla: marca (lleva al Inicio), sección actual, botón de Inicio, tema y usuario.
 // Las secciones se abren desde el Inicio (tarjetas).
@@ -35,6 +36,8 @@ export default function TopBar({ profile, onSignOut }) {
           <Icono d={ICONO_INICIO} /><span>Inicio</span>
         </button>
       )}
+      {profile?.email && <Avisos email={profile.email} />}
+      <button className={`tb-btn tb-redondo${ruta === '/manual' ? ' activo' : ''}`} onClick={() => navigate('/manual')} title="Manual de uso y videos" aria-label="Abrir el manual de uso">📖</button>
       <button className="tb-btn tb-redondo" onClick={cambiarTema} title={tema === 'dark' ? 'Cambiar a modo claro' : 'Cambiar a modo oscuro'} aria-label={tema === 'dark' ? 'Cambiar a modo claro' : 'Cambiar a modo oscuro'}>{tema === 'dark' ? '☀' : '☾'}</button>
       {profile && (
         <span className="tb-usuario" title={profile.email}>
