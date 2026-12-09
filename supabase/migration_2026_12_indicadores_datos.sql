@@ -132,9 +132,12 @@ create policy "egresos: dirección" on egresos_mes for all using (public.ve_cost
 -- Totales de egresos sin detalle para quien ve Indicadores (sin ver categorías ni costos por persona)
 create or replace function public.egresos_totales(p_desde text, p_hasta text)
 returns table (mes text, total numeric, fijos numeric) language sql security definer stable set search_path = public as $$
-  select mes, sum(monto), sum(monto) filter (where fijo)
-    from egresos_mes
-   where public.ve_desempeno() and mes between p_desde and p_hasta
-   group by mes order by mes;
+  select e.mes, sum(e.monto), sum(e.monto) filter (where e.fijo)
+    from egresos_mes e
+   where public.ve_desempeno() and e.mes between p_desde and p_hasta
+   group by e.mes order by e.mes;
 $$;
 grant execute on function public.egresos_totales(text, text) to authenticated;
+
+-- Permiso de costos (Finanzas) para Patricia Rivera, además de Dirección General (aplicado 9-dic-2026)
+update directorio set ve_costos = true where email = 'privera@bioconstruccion.com.mx';
