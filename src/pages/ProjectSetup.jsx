@@ -191,6 +191,13 @@ export default function ProjectSetup() {
       meses_fase2: p.meses_fase2, meses_fase3: p.meses_fase3, team: p.team,
       // Solo si la base ya tiene las columnas (migration_2026_11_correcciones.sql)
       ...('anticipo_pct' in p ? { anticipo_pct: p.anticipo_pct, finiquito_pct: p.finiquito_pct } : {}),
+      // Datos del contrato, solo si la base ya tiene las columnas (migration_2026_12_indicadores_datos.sql)
+      ...('fecha_firma' in p ? {
+        fecha_firma: p.fecha_firma || null,
+        monto_contrato: p.monto_contrato === '' || p.monto_contrato == null ? null : Number(p.monto_contrato),
+        dias_credito: Number.isFinite(+p.dias_credito) ? +p.dias_credito : 30,
+        motivo_pausa: p.motivo_pausa || '',
+      } : {}),
     }).eq('id', p.id)
     setSaving(false)
     if (error) toast('Error al guardar', true)
@@ -627,6 +634,35 @@ export default function ProjectSetup() {
           </Field>
         </div>
       </div>
+
+      {/* ── Contrato y cobranza (para indicadores; solo si la base ya tiene las columnas) ── */}
+      {'fecha_firma' in project && (
+        <div className="card mb-md">
+          <div className="section-header"><div className="section-title">Contrato y cobranza</div></div>
+          <div style={{ fontSize: 12, color: 'var(--text-muted)', marginBottom: 10 }}>
+            Alimenta los indicadores de venta, cartera y días de cobro. La fecha de firma es la que cuenta como venta del mes.
+          </div>
+          <div className="grid grid-3">
+            <Field label="Fecha de firma del contrato">
+              <input type="date" value={project.fecha_firma || ''} onChange={e => setProjectField('fecha_firma', e.target.value)} />
+            </Field>
+            <Field label={`Monto contratado sin IVA (${project.currency})`}>
+              <input type="number" min="0" step="0.01" value={project.monto_contrato ?? ''} placeholder="Si se deja vacío, el importe con descuento"
+                onChange={e => setProjectField('monto_contrato', e.target.value)} />
+            </Field>
+            <Field label="Días de crédito para cobrar">
+              <input type="number" min="0" max="365" value={project.dias_credito ?? 30} onChange={e => setProjectField('dias_credito', parseInt(e.target.value) || 0)} />
+            </Field>
+            {project.status === 'Pausado' && (
+              <Field label="Motivo de la pausa">
+                <select value={project.motivo_pausa || ''} onChange={e => setProjectField('motivo_pausa', e.target.value)}>
+                  {['', 'Suspendido por el cliente', 'Suspendido por BEA (técnico)', 'Suspendido por BEA (administración)'].map(o => <option key={o} value={o}>{o || '—'}</option>)}
+                </select>
+              </Field>
+            )}
+          </div>
+        </div>
+      )}
 
       {/* ── Equipo ────────────────────────────────────────────── */}
       <div className="card mb-md">

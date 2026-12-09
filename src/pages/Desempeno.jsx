@@ -568,6 +568,7 @@ export default function Desempeno() {
           </div>
         </div>
         <div className="flex no-print" style={{ gap: 8, alignItems: 'center' }}>
+          <button className="btn btn-outline" onClick={() => navigate('/indicadores')} title="Reporte mensual RC-DI-05 por área">Indicadores del mes</button>
           <button className="btn btn-outline" onClick={cargar} disabled={cargando}>Actualizar</button>
           <button className="btn btn-primary" onClick={() => window.print()} disabled={!r}>Exportar PDF</button>
         </div>
