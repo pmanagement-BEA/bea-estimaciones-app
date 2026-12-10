@@ -43,7 +43,8 @@ export function analisisRC(datos, r) {
 
   const filas = base.map(f => {
     const ganadas = (f.avance || 0) * f.presupuestoHH
-    const eac = f.avance > 0 ? f.hh / f.avance : null              // horas al terminar al ritmo actual
+    // Horas al terminar al ritmo actual; con menos de 10% de avance la proyección no dice nada, no se calcula
+    const eac = f.avance >= 0.1 ? f.hh / f.avance : null
     const avanceMes = f.contratado > 0 ? (em[`${f.clave}|${f.area}|${mes}`] || 0) / f.contratado : 0
     const hMes = horasMes(f.clave, f.area, mes)
     const ganadasMes = avanceMes * f.presupuestoHH
