@@ -301,9 +301,7 @@ export default function Indicadores() {
           <div className="page-subtitle">Reporte RC-DI-05 · {textoMes(mes)}</div>
         </div>
         <div className="flex" style={{ gap: 8, alignItems: 'center', flexWrap: 'wrap' }}>
-          <button className="btn btn-outline" onClick={() => navigate('/cobranza')}>Cobranza</button>
-          <button className="btn btn-outline" onClick={() => navigate('/comercial')}>Comercial</button>
-          <button className="btn btn-outline" onClick={() => navigate('/finanzas')}>Finanzas</button>
+          <button className="btn btn-outline" onClick={() => navigate('/indicadores/individuales')}>Indicadores individuales</button>
           <select className="input" value={mes} onChange={e => setMes(e.target.value)} aria-label="Mes del reporte">
             {opcionesMes.map(m => <option key={m} value={m}>{textoMes(m)}{m === automatico ? ' (mes a reportar)' : m === opcionesMes[0] ? ' (en curso)' : ''}</option>)}
           </select>
