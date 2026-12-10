@@ -32,12 +32,25 @@ export const PELIGROS = [
 ]
 
 // ── Ubicación ───────────────────────────────────────────────────────────────
-export async function ubicar(direccion) {
-  const q = encodeURIComponent(direccion)
-  const r = await fetch(`https://nominatim.openstreetmap.org/search?format=jsonv2&addressdetails=1&limit=5&countrycodes=mx&accept-language=es&q=${q}`)
+async function buscarOSM(texto) {
+  const r = await fetch(`https://nominatim.openstreetmap.org/search?format=jsonv2&addressdetails=1&limit=5&countrycodes=mx&accept-language=es&q=${encodeURIComponent(texto)}`)
   if (!r.ok) throw new Error('No se pudo ubicar la dirección (OpenStreetMap)')
-  const l = await r.json()
-  return l.map(x => ({
+  return r.json()
+}
+/** Busca la dirección; si no la encuentra, prueba con lo último (colonia/municipio, estado) y lo marca como aproximado. */
+export async function ubicar(direccion) {
+  let l = await buscarOSM(direccion)
+  let aprox = false
+  if (!l.length) {
+    const partes = String(direccion).split(',').map(x => x.trim()).filter(Boolean)
+    for (const n of [3, 2]) {
+      if (partes.length <= n - 1) continue
+      await new Promise(r => setTimeout(r, 1100)) // una consulta por segundo (regla de OpenStreetMap)
+      l = await buscarOSM(partes.slice(-n).join(', '))
+      if (l.length) { aprox = true; break }
+    }
+  }
+  return l.map(x => ({ aprox,
     lat: +x.lat, lon: +x.lon, nombre: x.display_name,
     municipio: x.address?.city || x.address?.town || x.address?.municipality || x.address?.county || x.address?.village || '',
     estado: x.address?.state || '',
