@@ -579,7 +579,8 @@ export default function ProjectSetup() {
             <input value={project.client} onChange={e => setProjectField('client', e.target.value)} />
           </Field>
           <Field label="Ubicación">
-            <input value={project.location} onChange={e => setProjectField('location', e.target.value)} />
+            <input value={project.location} onChange={e => setProjectField('location', e.target.value)} placeholder="Calle, número, colonia, municipio, estado" />
+            {/leed/i.test(project.service_type || '') && <div className="sub" style={{ fontSize: 11.5, marginTop: 3 }}>Para LEED v5 captura la dirección completa del predio: con ella se llenan solas las evaluaciones de resiliencia climática, impacto humano y carbono.</div>}
           </Field>
           <Field label="Tipo de servicio">
             <select value={project.service_type} onChange={e => setProjectField('service_type', e.target.value)}>

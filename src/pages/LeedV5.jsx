@@ -178,6 +178,14 @@ export default function LeedV5() {
     setLote(`Listo: ${ok} evaluados${sinUbicar ? `, ${sinUbicar} sin ubicar (revisa su dirección)` : ''}.`)
   }
 
+  // Automático: al abrir la sección se evalúan solos los proyectos activos que todavía no tienen evaluación
+  const [autoHecho, setAutoHecho] = useState(false)
+  useEffect(() => {
+    if (autoHecho || !proyectos || evs._sinTabla) return
+    setAutoHecho(true)
+    if (lista.some(p => !evs[p.id]?.evaluado_at && (evs[p.id]?.lat != null || p.location?.trim()))) evaluarTodos()
+  }, [proyectos, evs, lista, autoHecho]) // eslint-disable-line react-hooks/exhaustive-deps
+
   const conUbicacion = lista.filter(p => evs[p.id]?.lat != null || p.location?.trim()).length
   const evaluados = lista.filter(p => evs[p.id]?.evaluado_at).length
 
@@ -209,12 +217,12 @@ export default function LeedV5() {
         <>
           <div className="card ix-portada">
             <h2>{evaluados} de {lista.length} proyectos activos{soloLeed ? ' LEED' : ''} con evaluación LEED v5</h2>
-            <p>Por proyecto: IPp1 (16 peligros con dato observado, proyección 2040–2059 y riesgo), IPp2 (5 categorías con guía y fuentes de México) e IPp3 (carbono operativo con el factor oficial de la red). Todo se exporta a Excel. {conUbicacion} tienen dirección para evaluarse solos.</p>
+            <p>Por proyecto: IPp1 (16 peligros con dato observado, proyección 2040–2059 y riesgo), IPp2 (5 categorías con guía y fuentes de México) e IPp3 (carbono operativo con el factor oficial de la red). Todo se exporta a Excel. {conUbicacion} tienen dirección. Los proyectos nuevos se evalúan solos al abrir esta sección.</p>
           </div>
           <div className="ii-filtros">
             <input className="input" placeholder="Buscar proyecto, cliente o ciudad" value={busca} onChange={e => setBusca(e.target.value)} aria-label="Buscar proyecto" />
             <label className="lv-check"><input type="checkbox" checked={soloLeed} onChange={e => setSoloLeed(e.target.checked)} /> Solo proyectos LEED</label>
-            <button className="btn btn-primary" type="button" onClick={evaluarTodos} disabled={!!lote && !lote.startsWith('Listo')}>Evaluar todos los pendientes</button>
+            <button className="btn btn-outline" type="button" onClick={evaluarTodos} disabled={!!lote && !lote.startsWith('Listo')}>Evaluar pendientes</button>
             {lote && <span className="sub">{lote}</span>}
           </div>
           <section className="card ix-sec">
