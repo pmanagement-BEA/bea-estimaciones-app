@@ -21,7 +21,6 @@ import Proyecciones from './pages/Proyecciones'
 import ProyeccionesProyecto from './pages/ProyeccionesProyecto'
 import Track from './pages/Track'
 import Checador from './pages/Checador'
-import Desempeno from './pages/Desempeno'
 import Indicadores from './pages/Indicadores'
 import IndicadoresPresentacion from './pages/IndicadoresPresentacion'
 import IndicadoresIndividuales from './pages/IndicadoresIndividuales'
@@ -70,7 +69,7 @@ export default function App() {
         <Route path="/checador" element={<PrivateRoute><Checador /></PrivateRoute>} />
         <Route path="/reporte-diario" element={<Navigate to="/track?tab=diario" replace />} />
         <Route path="/reporte-cx" element={<PrivateRoute><ReporteCx /></PrivateRoute>} />
-        <Route path="/desempeno" element={<PrivateRoute><Desempeno /></PrivateRoute>} />
+        <Route path="/desempeno" element={<Navigate to="/indicadores" replace />} />
         <Route path="/indicadores" element={<PrivateRoute><Indicadores /></PrivateRoute>} />
         <Route path="/indicadores/individuales" element={<PrivateRoute><IndicadoresIndividuales /></PrivateRoute>} />
         <Route path="/indicadores/presentacion" element={<PrivateRoute><IndicadoresPresentacion /></PrivateRoute>} />

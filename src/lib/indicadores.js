@@ -384,7 +384,7 @@ export function calcularIndicadores({ mes, datos, aditivas, ausencias: ausencias
       const sinHoras = fx.filter(f => f.avanceMes > 0 && f.horasMesArea <= 0)
       const tarde = fx.filter(f => f.fechaContrato && f.fechaProbable && f.fechaProbable > f.fechaContrato)
       const horasM = conMes.reduce((t, f) => t + f.horasMesArea, 0), ganM = conMes.reduce((t, f) => t + f.ganadasMes, 0)
-      const fp = f => f.titulo
+      const fp = f => (f.projectId ? { proyecto: f.projectId, texto: f.titulo } : f.titulo)
       lista.push(
         auto(`${pre}-eac`, '', 'Horas de más al terminar, al ritmo actual (horas reales ÷ avance − presupuesto)', pasaran.reduce((t, f) => t + f.sobre, 0), {
           tipo: 'horas', sentido: 'menor', meta: 0, acumulado: true, nota: `${pasaran.length} de ${fx.filter(f => f.eac != null).length} proyectos con 10% de avance o más se pasarían del presupuesto H-H`,
@@ -474,7 +474,8 @@ export function calcularIndicadores({ mes, datos, aditivas, ausencias: ausencias
       lista.push(
         auto('cal-errores', 'Captura', 'Errores de captura en la app (los mismos de Desempeño)', r.alertas.length, {
           tipo: 'num', sentido: 'menor', meta: 0, unidad: 'errores',
-          detalle: { tipo: 'tabla', columnas: ['Tipo de error', 'Cuántos'], filas: Object.entries(porTipo).sort((a, b) => b[1] - a[1]).map(([t, n]) => [t, { num: n }]) },
+          nota: Object.entries(porTipo).sort((a, b) => b[1] - a[1]).map(([t, n]) => `${t}: ${n}`).join(' · '),
+          detalle: { tipo: 'tabla', columnas: ['Tipo de error', 'Qué pasa'], filas: [...r.alertas].sort((a, b) => String(a.tipo).localeCompare(String(b.tipo))).map(x => [x.tipo || 'Otro', x.texto]) },
         }),
         auto('cal-sincausa', 'Atrasos', 'Conceptos atrasados sin causa capturada', sinCausa.length, {
           tipo: 'num', sentido: 'menor', meta: 0, unidad: 'conceptos', nota: `${r.atrasos.length} conceptos atrasados en total`,
@@ -545,7 +546,7 @@ export function calcularIndicadores({ mes, datos, aditivas, ausencias: ausencias
           tipo: 'num', sentido: null, meta: null,
           detalle: { tipo: 'tabla', columnas: ['Proyecto', 'Cliente'], filas: pausados.map(p => [p.name, p.client || '—']) },
         }),
-        auto('adm-porestimar', 'Por facturar', 'Contratado pendiente de facturar (proyectos activos)', mxn(r.totales.porEstimar), { tipo: 'dinero', sentido: null, meta: null, acumulado: true }),
+        auto('adm-porestimar', 'Por facturar', 'Contratado pendiente de facturar (proyectos activos)', mxn(r.totales.porEstimar), { tipo: 'dinero', sentido: null, meta: null, acumulado: true, nota: r.totales.porEstimar?.USD ? `Además US$${Math.round(r.totales.porEstimar.USD).toLocaleString('es-MX')} en proyectos en dólares` : 'Solo proyectos en pesos' }),
       ]
       // Estimaciones del mes enviadas a tiempo: a más tardar el día 5 del mes siguiente
       const limite = sumarMeses(mes, 1) + '-05T23:59:59'
