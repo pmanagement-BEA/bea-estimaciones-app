@@ -45,7 +45,7 @@ export async function ubicar(direccion) {
 }
 
 // ── Datos públicos ──────────────────────────────────────────────────────────
-async function clima(lat, lon) {
+async function clima(lat, lon, dTx = 0, dTn = 0) {
   const url = `https://power.larc.nasa.gov/api/temporal/daily/point?parameters=T2M_MAX,T2M_MIN,PRECTOTCORR,WS10M_MAX&community=RE&longitude=${lon}&latitude=${lat}&start=19950101&end=20241231&format=JSON`
   const r = await fetch(url)
   if (!r.ok) throw new Error('NASA POWER no respondió')
@@ -57,9 +57,12 @@ async function clima(lat, lon) {
     const a = k.slice(0, 4)
     const tx = p.T2M_MAX[k], tn = p.T2M_MIN[k], pr = p.PRECTOTCORR[k], ws = p.WS10M_MAX[k]
     if ([tx, tn, pr, ws].some(v => v == null || v <= -900)) continue
-    const y = (años[a] ||= { hd35: 0, fd: 0, prec: 0, rx1day: 0, r50: 0, viento: 0, nieve: 0, seco: 0, cdd: 0, txx: -99 })
+    const y = (años[a] ||= { hd35: 0, fd: 0, prec: 0, rx1day: 0, r50: 0, viento: 0, nieve: 0, seco: 0, cdd: 0, txx: -99, hd35f: 0, fdf: 0 })
     if (tx >= 35) y.hd35++
     if (tn < 0) y.fd++
+    // Futuro: la misma serie diaria del sitio con el calentamiento proyectado (método de cambio delta)
+    if (tx + dTx >= 35) y.hd35f++
+    if (tn + dTn < 0) y.fdf++
     y.prec += pr
     y.rx1day = Math.max(y.rx1day, pr)
     if (pr >= 50) y.r50++
@@ -75,6 +78,7 @@ async function clima(lat, lon) {
     periodo: '1995–2024', años: lista.length, elevacion: d.geometry?.coordinates?.[2] ?? null,
     hd35: prom('hd35'), fd: prom('fd'), prec: prom('prec'), rx1day: prom('rx1day'), r50: prom('r50'),
     viento: prom('viento'), nieve: prom('nieve'), cdd: prom('cdd'), txx: prom('txx'),
+    futuro: { hd35: prom('hd35f'), fd: prom('fdf'), dTx, dTn },
   }
 }
 
@@ -90,7 +94,7 @@ async function cambio(escenario) {
     const x = d?.data?.MEX
     return x ? Object.values(x)[0] : null
   }
-  const vars = ['hd35', 'fd', 'txx', 'cdd', 'rx1day', 'r50mm']
+  const vars = ['hd35', 'fd', 'txx', 'tnn', 'cdd', 'rx1day', 'r50mm']
   const out = {}
   await Promise.all(vars.map(async v => {
     const [h, f] = await Promise.all([traer(v, '1995-2014_median_historical'), traer(v, `2040-2059_median_${ssp}`)])
@@ -108,7 +112,8 @@ async function sismos(lat, lon) {
 
 /** Corre la evaluación automática de un punto. */
 export async function evaluarPunto(lat, lon, escenario = 'SSP2-4.5') {
-  const [c, cam, s] = await Promise.all([clima(lat, lon), cambio(escenario).catch(() => ({})), sismos(lat, lon).catch(() => null)])
+  const [cam, s] = await Promise.all([cambio(escenario).catch(() => ({})), sismos(lat, lon).catch(() => null)])
+  const c = await clima(lat, lon, cam.txx?.delta || 0, cam.tnn?.delta || 0)
   return { clima: c, cambio: cam, sismos150km: s, escenario, fecha: new Date().toISOString() }
 }
 
@@ -119,8 +124,8 @@ export function filasPeligros(auto, revision = {}) {
   const futuro = (k, obs) => (cam[k] && obs != null ? Math.max(0, obs + cam[k].delta) : null)
   const elevBaja = c?.elevacion != null && c.elevacion < 50
   const reglas = {
-    calor: () => { const f = futuro('hd35', c.hd35); return { obs: `${num(c.hd35)} días/año ≥ 35 °C · máx. anual ${num(c.txx)} °C`, proy: f != null ? `${num(f)} días/año (${cam.hd35.delta >= 0 ? '+' : ''}${num(cam.hd35.delta)})` : '—', nivel: Math.max(c.hd35, f ?? 0) >= 30 ? 3 : Math.max(c.hd35, f ?? 0) >= 5 ? 2 : 1 } },
-    frio: () => { const f = futuro('fd', c.fd); return { obs: `${num(c.fd)} días/año con mínima < 0 °C`, proy: f != null ? `${num(f)} días/año` : '—', nivel: c.fd >= 20 ? 3 : c.fd >= 3 ? 2 : 1 } },
+    calor: () => { const f = c.futuro?.dTx ? c.futuro.hd35 : null; return { obs: `${num(c.hd35)} días/año ≥ 35 °C · máx. anual ${num(c.txx)} °C`, proy: f != null ? `${num(f)} días/año ≥ 35 °C · máx. anual ${num(c.txx + c.futuro.dTx)} °C (+${num(c.futuro.dTx)} °C)` : '—', nivel: Math.max(c.hd35, f ?? 0) >= 30 ? 3 : Math.max(c.hd35, f ?? 0) >= 5 ? 2 : 1 } },
+    frio: () => { const f = c.futuro?.dTn ? c.futuro.fd : null; return { obs: `${num(c.fd)} días/año con mínima < 0 °C`, proy: f != null ? `${num(f)} días/año (+${num(c.futuro.dTn)} °C en la mínima)` : '—', nivel: c.fd >= 20 ? 3 : c.fd >= 3 ? 2 : 1 } },
     sequia: () => { const f = futuro('cdd', c.cdd); return { obs: `${num(c.prec, 0)} mm/año · ${num(c.cdd, 0)} días secos seguidos (máx. anual)`, proy: f != null ? `${num(f, 0)} días secos seguidos` : '—', nivel: c.prec < 500 || c.cdd >= 90 ? 3 : c.prec < 800 || c.cdd >= 60 ? 2 : 1 } },
     lluvia: () => { const f = cam.rx1day ? c.rx1day * (cam.rx1day.razon || 1) : null; return { obs: `${num(c.rx1day, 0)} mm máx. en un día (promedio anual) · ${num(c.r50)} días/año ≥ 50 mm`, proy: f != null ? `${num(f, 0)} mm máx. en un día` : '—', nivel: c.r50 >= 2 || c.rx1day >= 80 ? 3 : c.r50 >= 0.5 || c.rx1day >= 50 ? 2 : 1 } },
     inundacion: () => { const l = reglas.lluvia(); return { obs: `Por lluvia: ${l.obs}`, proy: l.proy, nivel: l.nivel, revisar: 'Confirmar con el Atlas Nacional de Riesgos (zonas inundables) y la topografía del predio' } },
@@ -221,7 +226,7 @@ export async function exportarExcel(proyecto, ev, cargarExcelJS) {
   const f = wb.addWorksheet('Fuentes')
   f.columns = [{ width: 40 }, { width: 90 }]
   cab(f, ['Fuente', 'Uso'])
-  ;[['NASA POWER (diario, 1995–2024)', 'Temperaturas, lluvia y viento del punto; elevación de la celda'], ['Banco Mundial CCKP, CMIP6 (mediana del ensamble)', 'Cambio 2040–2059 contra 1995–2014 a nivel país, aplicado al histórico del sitio'],
+  ;[['NASA POWER (diario, 1995–2024)', 'Temperaturas, lluvia y viento del punto; elevación de la celda'], ['Banco Mundial CCKP, CMIP6 (mediana del ensamble)', 'Calentamiento 2040–2059 contra 1995–2014 (nivel país) sumado a la serie diaria del sitio; lluvia y sequía por cambio relativo'],
     ['USGS Earthquake Catalog', 'Sismos M ≥ 5 a menos de 150 km desde 1970'], ['OpenStreetMap (Nominatim)', 'Ubicación, municipio y estado'], ['SEMARNAT/CRE FESEN 2024', `${FESEN.valor} ${FESEN.unidad}`]].forEach(x => f.addRow(x))
 
   const buf = await wb.xlsx.writeBuffer()
