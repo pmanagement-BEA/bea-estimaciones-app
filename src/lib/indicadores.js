@@ -17,26 +17,33 @@ const lower = s => String(s || '').toLowerCase().trim()
 // ── Carga ───────────────────────────────────────────────────────────────────
 export async function cargarIndicadores(mes) {
   const finMes = sumarMeses(mes, 1) + '-01'
-  const inicioMes = mes + '-01'
-  const [datos, aditivas, ausencias, motivos, captura, comercial, egresos] = await Promise.all([
+  const ant = sumarMeses(mes, -1)
+  const inicioAnt = ant + '-01'
+  const [datos, aditivas, ausencias, motivos, captura, capturaAnt, envios, indices, comercial, egresos] = await Promise.all([
     cargarDesempeno(mes),
     supabase.from('aditivas').select('id, project_id, number, status, fecha, fecha_aceptada, fecha_rechazada, asunto, created_at, aditiva_alcances(monto)')
       .then(r => (r.error ? [] : r.data || [])),
-    supabase.from('ausencias').select('email, motivo_id, inicio, fin, dias, estado').eq('estado', 'aprobada').lt('inicio', finMes).gte('fin', inicioMes)
+    // Ausencias del mes y del anterior (para comparar contra el mes pasado)
+    supabase.from('ausencias').select('email, motivo_id, inicio, fin, dias, estado').eq('estado', 'aprobada').lt('inicio', finMes).gte('fin', inicioAnt)
       .then(r => (r.error ? [] : r.data || [])),
     supabase.from('ausencia_motivos').select('id, nombre').then(r => (r.error ? [] : r.data || [])),
     cargarCaptura(mes),
+    cargarCaptura(ant),
+    cargarEnvios(mes),
+    // Índices por proyecto guardados al enviar cada mes (para el top 10 mes a mes)
+    supabase.from('indicadores_mes').select('mes, clave, valor').like('clave', 'idx:%').gte('mes', sumarMeses(mes, -5)).lte('mes', mes)
+      .then(r => (r.error ? [] : r.data || [])),
     cargarComercial().catch(() => ({ sinTablas: true, oportunidades: [], seguimientos: [] })),
     egresosTotales(sumarMeses(mes, -11), mes),
   ])
-  // Nombres de las actividades registradas en Track en el mes (para el desglose de horas indirectas)
-  const ids = [...new Set(datos.registros.filter(r => mesDe(r) === mes && r.actividad_id).map(r => r.actividad_id))]
+  // Nombres de las actividades registradas en Track en el mes y el anterior (para el desglose de horas indirectas)
+  const ids = [...new Set(datos.registros.filter(r => (mesDe(r) === mes || mesDe(r) === ant) && r.actividad_id).map(r => r.actividad_id))]
   let actividades = {}
   if (ids.length) {
     const { data } = await supabase.from('track_actividades').select('id, nombre').in('id', ids)
     actividades = Object.fromEntries((data || []).map(a => [String(a.id), a.nombre]))
   }
-  return { mes, datos, aditivas, ausencias, motivos, captura, actividades, comercial, egresos }
+  return { mes, datos, aditivas, ausencias, motivos, captura, capturaAnt, envios, indices, actividades, comercial, egresos }
 }
 
 /** Lo capturado a mano en el mes: { clave: { valor, texto, actualizado_por, updated_at } }. Si la tabla aún no existe, vacío. */
@@ -47,13 +54,36 @@ export async function cargarCaptura(mes) {
 }
 
 export async function guardarCaptura(mes, clave, { valor = null, texto = '' }) {
-  if ((valor === null || valor === '' || Number.isNaN(valor)) && !String(texto || '').trim()) {
-    const { error } = await supabase.from('indicadores_mes').delete().eq('mes', mes).eq('clave', clave)
-    if (error) throw error
+  return guardarItem(mes, clave, { valor: valor === '' || Number.isNaN(valor) ? null : valor, texto: texto || '' })
+}
+
+/**
+ * Guarda un dato de la captura (valor, texto, palomita, comentario, fecha límite) sin pisar lo demás.
+ * Si queda todo vacío, se borra la fila.
+ */
+export async function guardarItem(mes, clave, cambios) {
+  const { data: previo } = await supabase.from('indicadores_mes').select('*').eq('mes', mes).eq('clave', clave).maybeSingle()
+  const fila = { valor: null, texto: '', listo: false, comentario: '', fecha_limite: null, ...(previo || {}), ...cambios, mes, clave }
+  if (fila.valor === '' || Number.isNaN(fila.valor)) fila.valor = null
+  const vacio = fila.valor == null && !String(fila.texto || '').trim() && !fila.listo && !String(fila.comentario || '').trim() && !fila.fecha_limite
+  if (vacio) {
+    if (previo) { const { error } = await supabase.from('indicadores_mes').delete().eq('mes', mes).eq('clave', clave); if (error) throw error }
     return null
   }
-  const { data, error } = await supabase.from('indicadores_mes')
-    .upsert({ mes, clave, valor: valor === '' ? null : valor, texto: texto || '' }, { onConflict: 'mes,clave' }).select().single()
+  const { actualizado_por, updated_at, ...limpia } = fila // eslint-disable-line no-unused-vars
+  const { data, error } = await supabase.from('indicadores_mes').upsert(limpia, { onConflict: 'mes,clave' }).select().single()
+  if (error) throw error
+  return data
+}
+
+/** Estado del envío de cada área en el mes: { area: { estado, enviado_por, enviado_at } }. */
+export async function cargarEnvios(mes) {
+  const { data, error } = await supabase.from('indicadores_envio').select('*').eq('mes', mes)
+  if (error) return { _sinTabla: true }
+  return Object.fromEntries((data || []).map(r => [r.area, r]))
+}
+export async function guardarEnvio(mes, area, estado) {
+  const { data, error } = await supabase.from('indicadores_envio').upsert({ mes, area, estado }, { onConflict: 'mes,area' }).select().single()
   if (error) throw error
   return data
 }
@@ -209,10 +239,13 @@ function indirectasPorActividad(datos, actividades, gente) {
  * Devuelve { r, secciones: [{ ...seccion, indicadores: [...] }], resumen }
  * Cada indicador: { id, codigo, nombre, fuente: 'auto'|'manual', tipo, valor, meta, sentido, tono, frecuencia, nota, detalle }
  */
-export function calcularIndicadores({ mes, datos, aditivas, ausencias, motivos, captura, actividades, comercial = { oportunidades: [], seguimientos: [] }, egresos = [] }, hoy = new Date()) {
+export function calcularIndicadores({ mes, datos, aditivas, ausencias: ausenciasTodas = [], motivos, captura, actividades, comercial = { oportunidades: [], seguimientos: [] }, egresos = [] }, hoy = new Date()) {
+  const finMesIso = sumarMeses(mes, 1) + '-01'
+  const ausencias = ausenciasTodas.filter(a => String(a.inicio) < finMesIso && String(a.fin) >= mes + '-01')
   const r = calcularDesempeno(datos, hoy)
   const neg = negocio(r)
-  const cob = resumenCobranza(filasCobranza(datos.projects, hoy), mes, hoy)
+  const filasCob = filasCobranza(datos.projects, hoy)
+  const cob = resumenCobranza(filasCob, mes, hoy)
   const com = resumenComercial(comercial, mes, hoy)
   const egresoMes = egresos.find(e => e.mes === mes)
   const cap = captura || {}
@@ -223,15 +256,16 @@ export function calcularIndicadores({ mes, datos, aditivas, ausencias, motivos, 
   const mesesQ = mesesAño.filter(t => trimestreDe(t.mes) === q)
   const sumaT = (lista, k) => lista.reduce((s, t) => s + mxn(t[k]), 0)
 
-  const auto = (id, codigo, nombre, valor, { tipo = 'pct', sentido = 'mayor', meta, frecuencia = 'Mensual', nota = '', detalle = null, serie = null } = {}) => {
+  const auto = (id, codigo, nombre, valor, { tipo = 'pct', sentido = 'mayor', meta, frecuencia = 'Mensual', nota = '', detalle = null, serie = null, unidad = '', acumulado = false } = {}) => {
     const m = cap['meta:' + id]?.valor != null ? +cap['meta:' + id].valor : meta === undefined ? (METAS[id] ?? null) : meta
-    return { id, codigo, nombre, fuente: 'auto', tipo, valor, meta: m, sentido, tono: tono(valor, m, sentido), frecuencia, nota, detalle, ref: serie ? historico(serie, mes) : null }
+    const c = cap['nota:' + id]
+    return { id, codigo, nombre, fuente: 'auto', tipo, unidad, acumulado, valor, meta: m, sentido, tono: tono(valor, m, sentido), frecuencia, nota, detalle, ref: serie ? historico(serie, mes) : null, serie, capturado: c || null }
   }
   const manual = (def) => {
     const c = cap[def.id]
     const valor = def.tipo === 'sino' ? (c ? (lower(c.texto) === 'sí' || lower(c.texto) === 'si' ? 1 : lower(c.texto) === 'no' ? 0 : null) : null) : (c?.valor != null ? +c.valor : null)
     const m = def.esMeta ? null : metaDe(def.id, def.meta ?? null)
-    return { ...def, codigo: def.codigo || '', fuente: 'manual', valor, texto: c?.texto || '', meta: m, tono: tono(valor, m, def.sentido), capturado: c || null }
+    return { ...def, codigo: def.codigo || '', fuente: 'manual', unidad: def.unidad || '', valor, texto: c?.texto || '', meta: m, tono: tono(valor, m, def.sentido), capturado: c || null }
   }
 
   // RC-OP-43 por proyecto y área
@@ -267,7 +301,7 @@ export function calcularIndicadores({ mes, datos, aditivas, ausencias, motivos, 
     const pre = sec.id
     const idx = indiceGlobal(filas)
     const top = [...filas].sort((x, y) => y.contratado - x.contratado).slice(0, 10)
-    const fila = f => [f.titulo, { pct: f.avance * 100 }, { pct: f.consumo * 100 }, { indice: f.desviacion }]
+    const fila = f => [f.titulo, { pct: f.avance * 100 }, { pct: f.consumo * 100 }, { indice: f.desviacion * 100 }]
     const pctInd = a && a.horas > 0 ? a.indirectas / a.horas * 100 : null
     const codigoInd = sec.id === 'me' ? 'GTO-A-03-ME' : `GTO-A-05-${sec.sufijo}`
     const delArea = r.personas.filter(g => g.area === sec.area)
@@ -306,6 +340,30 @@ export function calcularIndicadores({ mes, datos, aditivas, ausencias, motivos, 
       }))
     }
     if (sec.id === 'cx') lista[0].codigo = 'Trabajo ejecutado'
+    lista[0].acumulado = true
+    // Más indicadores del área, todos con lo que ya vive en la app
+    if (a) {
+      const gentes = a.personas.filter(g => g.activo || g.horas > 0)
+      const capH = gentes.length * r.totales.habiles * 8
+      const sinConc = a.personas.reduce((t, g) => t + (g.sinConcepto || 0), 0)
+      const pasados = filas.filter(f => f.desviacion < 0.95)
+      lista.push(
+        auto(`${pre}-horas`, '', 'Horas registradas en el mes', a.horas, { tipo: 'horas', sentido: null, meta: null, nota: `Capacidad del equipo: ${num1(capH)} h (${gentes.length} personas × ${r.totales.habiles} días hábiles × 8 h)` }),
+        auto(`${pre}-directas`, '', 'Horas directas a proyectos (% de las horas registradas)', a.horas > 0 ? (a.horas - a.indirectas) / a.horas * 100 : null, { sentido: null, meta: null, nota: `${num1(a.horas - a.indirectas)} h directas` }),
+        auto(`${pre}-sinconcepto`, '', 'Registros del mes sin concepto del contrato', sinConc, { tipo: 'num', sentido: 'menor', meta: 0, unidad: 'registros' }),
+        auto(`${pre}-estimado`, '', 'Estimado del mes en el área', mxn(a.cobrado), { tipo: 'dinero', sentido: null, meta: null, nota: `Proyectado ${fmt(mxn(a.proyectado))}` }),
+        auto(`${pre}-contrato`, '', 'Contrato ya estimado (acumulado ÷ contratado del área)', a.avance, { sentido: null, meta: null, acumulado: true, nota: `${fmt(mxn(a.acumulado))} de ${fmt(mxn(a.contratado))}` }),
+        auto(`${pre}-activos`, '', 'Proyectos activos con el área', a.proyectos.length, { tipo: 'num', sentido: null, meta: null, unidad: 'proyectos', acumulado: true }),
+        auto(`${pre}-pasados`, '', 'Proyectos con índice de desempeño menor a 95%', pasados.length, {
+          tipo: 'num', sentido: 'menor', meta: 0, unidad: 'proyectos', acumulado: true,
+          detalle: pasados.length ? { tipo: 'tabla', columnas: ['Proyecto', 'Avance', 'Horas consumidas', 'Índice'], filas: [...pasados].sort((x, y) => x.desviacion - y.desviacion).map(fila) } : null,
+        }),
+        auto(`${pre}-atrasados`, '', 'Conceptos proyectados en meses pasados sin estimar', a.atrasos.length, {
+          tipo: 'num', sentido: 'menor', meta: 0, unidad: 'conceptos',
+          detalle: a.atrasos.length ? { tipo: 'tabla', columnas: ['Proyecto', 'Concepto', 'Proyectado para', 'Causa'], filas: a.atrasos.map(x => [x.proyecto?.name || '—', x.concepto ? `${x.concepto.key} ${x.concepto.description || ''}`.trim() : '—', x.mes, x.causa || 'Sin causa capturada']) } : null,
+        }),
+      )
+    }
     return lista
   }
 
@@ -332,12 +390,29 @@ export function calcularIndicadores({ mes, datos, aditivas, ausencias, motivos, 
         auto('neg-precision', 'Proyección', 'Precisión de las proyecciones (qué tanto se parece lo proyectado a lo estimado)', neg.precision, { meta: 90, serie: neg.series.precision }),
         auto('neg-ingreso-persona', 'Productividad', 'Estimado del mes por persona operativa', neg.ingresoPorPersona, { tipo: 'dinero', sentido: null, meta: null, serie: neg.series.ingresoPorPersona }),
         auto('neg-indirectas', 'Indirectas', 'Horas indirectas de toda la empresa', r.totales.pctIndirectas, { sentido: 'menor', meta: 5, serie: neg.series.indirectas }),
+        auto('neg-activos', 'Proyectos', 'Proyectos activos', r.totales.proyectosActivos, { tipo: 'num', sentido: null, meta: null, unidad: 'proyectos', acumulado: true }),
+        auto('neg-estimado', 'Estimado', 'Estimado del mes (toda la empresa)', mxn(r.totales.cobrado), { tipo: 'dinero', sentido: null, meta: null, serie: neg.series.estimado, nota: `Proyectado ${fmt(mxn(r.totales.proyectado))}` }),
       ]
+      lista[0].unidad = 'meses'; lista[0].acumulado = true; lista[2].acumulado = true
     } else if (sec.id === 'calidad') {
       lista = [auto('cal-a01', 'Calidad', 'Índice de desempeño del trabajo ejecutado — toda la empresa', indiceGlobal(rc), {
         nota: `${rc.length} combinaciones proyecto-área con presupuesto H-H`,
         detalle: { tipo: 'tabla', columnas: ['Área', 'Índice'], filas: AREAS.map(a => [a, { pct: indiceGlobal(rc.filter(f => f.area === a)) }]) },
+        acumulado: true,
       })]
+      const porTipo = {}
+      for (const x of r.alertas) porTipo[x.tipo || 'Otro'] = (porTipo[x.tipo || 'Otro'] || 0) + 1
+      const sinCausa = r.atrasos.filter(x => !String(x.causa || '').trim())
+      lista.push(
+        auto('cal-errores', 'Captura', 'Errores de captura en la app (los mismos de Desempeño)', r.alertas.length, {
+          tipo: 'num', sentido: 'menor', meta: 0, unidad: 'errores',
+          detalle: { tipo: 'tabla', columnas: ['Tipo de error', 'Cuántos'], filas: Object.entries(porTipo).sort((a, b) => b[1] - a[1]).map(([t, n]) => [t, { num: n }]) },
+        }),
+        auto('cal-sincausa', 'Atrasos', 'Conceptos atrasados sin causa capturada', sinCausa.length, {
+          tipo: 'num', sentido: 'menor', meta: 0, unidad: 'conceptos', nota: `${r.atrasos.length} conceptos atrasados en total`,
+          detalle: sinCausa.length ? { tipo: 'tabla', columnas: ['Proyecto', 'Área', 'Proyectado para'], filas: sinCausa.map(x => [x.proyecto?.name || '—', x.area, x.mes]) } : null,
+        }),
+      )
     } else if (sec.id === 'comercial') {
       const meta = cap['com-meta-mensual']?.valor != null ? +cap['com-meta-mensual'].valor : null
       const ventasMes = contratado(nuevosMes)
@@ -347,8 +422,18 @@ export function calcularIndicadores({ mes, datos, aditivas, ausencias, motivos, 
           nota: `${nuevosMes.length} proyectos · año: ${fmt(contratado(nuevos))} en ${nuevos.length} proyectos${sinFirma ? ` · ${sinFirma} sin fecha de firma (se usó la fecha de alta en BEApp)` : ''}`,
           detalle: { tipo: 'tabla', columnas: ['Proyecto', 'Cliente', 'Firma', 'Contratado'], filas: [...nuevos].sort((x, y) => fechaVenta(y).localeCompare(fechaVenta(x))).map(x => [x.p.name, x.p.client || '—', x.p.fecha_firma ? fechaVenta(x) : `${fechaVenta(x)} (alta)`, { dinero: montoVenta(x), moneda: x.moneda }]) },
         }),
-        auto('com-cumplimiento', 'Meta', 'Cumplimiento de la meta de venta del mes', meta ? ventasMes / meta * 100 : null, { meta: 100, nota: meta ? '' : 'Captura abajo la meta del mes para calcularlo' }),
+        auto('com-cumplimiento', 'Meta', 'Cumplimiento de la meta de venta del mes', meta ? ventasMes / meta * 100 : null, { meta: 100, nota: meta ? '' : 'Captura en tu panel la meta del mes para calcularlo' }),
       ]
+      const nuevosMx = nuevos.filter(x => x.moneda === 'MXN')
+      const previos = x => datos.projects.some(p => p.id !== x.p.id && p.client && lower(p.client) === lower(x.p.client) && String(p.created_at || '') < String(x.p.created_at || ''))
+      lista.push(
+        auto('com-ticket', 'Ticket', 'Ticket promedio de lo contratado en el año', nuevosMx.length ? contratado(nuevosMx) / nuevosMx.length : null, { tipo: 'dinero', sentido: null, meta: null, nota: `${nuevosMx.length} proyectos en MXN` }),
+        auto('com-recurrentes', 'Recurrentes', 'Contratos del año con clientes que ya tenían proyectos', nuevos.length ? nuevos.filter(previos).length / nuevos.length * 100 : null, { sentido: null, meta: null, nota: `${nuevos.filter(previos).length} de ${nuevos.length}` }),
+      )
+      if (com.hayDatos) lista.push(
+        auto('com-ciclo', 'Ciclo', 'Ciclo de venta (de propuesta enviada a ganada)', com.cicloDias, { tipo: 'num', sentido: 'menor', meta: 45, unidad: 'días' }),
+        auto('com-propuestas', 'Propuestas', 'Propuestas enviadas en el mes', com.enviadasMes, { tipo: 'num', sentido: null, meta: null, unidad: 'propuestas', nota: `Por ${fmt(com.montoEnviadasMes)}` }),
+      )
       if (com.hayDatos) lista.push(
         auto('com-generadas', 'Oportunidades', 'Oportunidades generadas en el mes', com.montoCreadasMes, { tipo: 'dinero', sentido: null, meta: null, nota: `${com.creadasMes} oportunidades · ${com.enviadasMes} propuestas enviadas por ${fmt(com.montoEnviadasMes)}` }),
         auto('com-ganadas', 'Ganadas', 'Oportunidades ganadas en el mes', com.montoGanadasMes, { tipo: 'dinero', sentido: null, meta: null, nota: `${com.ganadasMes} ganadas · ${com.perdidasMes} perdidas o canceladas por ${fmt(com.montoPerdidasMes)}` }),
@@ -374,6 +459,7 @@ export function calcularIndicadores({ mes, datos, aditivas, ausencias, motivos, 
           nota: `Proyectado ${fmt(mxn(r.totales.proyectado))} · estimado ${fmt(mxn(r.totales.cobrado))} · trimestre ${pctTxt(proyQ ? estQ / proyQ * 100 : null)} · año ${pctTxt(proyA ? estA / proyA * 100 : null)}`,
           detalle: { tipo: 'tabla', columnas: ['Mes', 'Proyectado', 'Estimado', '%'], filas: mesesAño.map(t => [t.mes, { dinero: mxn(t.proyectado) }, { dinero: mxn(t.cobrado) }, { pct: mxn(t.proyectado) ? mxn(t.cobrado) / mxn(t.proyectado) * 100 : null }]) },
         }),
+        ...(ingreso != null ? [auto('adm-cobrado', 'Cobrado', 'Cobrado en el mes', ingreso, { tipo: 'dinero', sentido: null, meta: null })] : []),
         auto('adm-recuperacion', 'Cobranza', 'Cobranza real contra recuperación proyectada', ingreso != null && mxn(r.totales.proyectado) ? ingreso / mxn(r.totales.proyectado) * 100 : null, {
           meta: 100, nota: ingreso != null ? `Cobrado ${fmt(ingreso)} contra proyectado ${fmt(mxn(r.totales.proyectado))}${cob.hayDatos ? ' (de las estimaciones marcadas como cobradas)' : ''}` : 'Se calcula al marcar estimaciones cobradas en Cobranza (o al capturar abajo el ingreso real)',
         }),
@@ -391,8 +477,29 @@ export function calcularIndicadores({ mes, datos, aditivas, ausencias, motivos, 
           tipo: 'num', sentido: null, meta: null,
           detalle: { tipo: 'tabla', columnas: ['Proyecto', 'Cliente'], filas: pausados.map(p => [p.name, p.client || '—']) },
         }),
-        auto('adm-porestimar', 'Por facturar', 'Contratado pendiente de facturar (proyectos activos)', mxn(r.totales.porEstimar), { tipo: 'dinero', sentido: null, meta: null }),
+        auto('adm-porestimar', 'Por facturar', 'Contratado pendiente de facturar (proyectos activos)', mxn(r.totales.porEstimar), { tipo: 'dinero', sentido: null, meta: null, acumulado: true }),
       ]
+      // Estimaciones del mes enviadas a tiempo: a más tardar el día 5 del mes siguiente
+      const limite = sumarMeses(mes, 1) + '-05T23:59:59'
+      const delMes = datos.projects.flatMap(p => (p.estimations || []).filter(e => e.status === 'Enviada' && String(e.period_to || e.period_from || '').slice(0, 7) === mes).map(e => ({ p, e })))
+      const tarde = delMes.filter(x => x.e.enviada_at && String(x.e.enviada_at) > limite)
+      lista.push(auto('adm-atiempo', 'A tiempo', 'Estimaciones del mes enviadas a tiempo (a más tardar el día 5)', delMes.length ? (delMes.length - tarde.length) / delMes.length * 100 : null, {
+        meta: 100, nota: `${delMes.length - tarde.length} de ${delMes.length}`,
+        detalle: tarde.length ? { tipo: 'tabla', columnas: ['Proyecto', 'Estimación', 'Enviada'], filas: tarde.map(x => [x.p.name, `#${x.e.number ?? ''}`, String(x.e.enviada_at).slice(0, 10)]) } : null,
+      }))
+      if (cob.hayDatos) {
+        const desde = sumarMeses(mes, -2)
+        const cobradas = filasCob.filter(f => f.e.fecha_cobro && f.diasCobro != null && String(f.e.fecha_cobro).slice(0, 7) >= desde && String(f.e.fecha_cobro).slice(0, 7) <= mes)
+        const enPlazo = cobradas.filter(f => f.diasCobro <= (Number.isFinite(+f.p.dias_credito) && f.p.dias_credito !== null ? +f.p.dias_credito : 30))
+        lista.push(auto('adm-plazo', 'En plazo', 'Facturas cobradas dentro de los días de crédito (últimos 3 meses)', cobradas.length ? enPlazo.length / cobradas.length * 100 : null, { meta: 85, nota: `${enPlazo.length} de ${cobradas.length}` }))
+      }
+      if (egresoMes) lista.push(auto('adm-egresos', 'Egresos', 'Egresos del mes', +egresoMes.total, { tipo: 'dinero', sentido: null, meta: null }))
+      const monedaDe = Object.fromEntries(r.todos.map(x => [x.p.id, x.moneda]))
+      const sig = [1, 2, 3].map(k => sumarMeses(mes, k))
+      const flujo = (datos.proyecciones || []).filter(f => sig.includes(f.mes) && (monedaDe[f.project_id] || 'MXN') === 'MXN').reduce((t, f) => t + (+f.monto || 0), 0)
+      lista.push(auto('adm-flujo', 'Flujo', 'Proyectado a estimar en los próximos 3 meses', flujo, { tipo: 'dinero', sentido: null, meta: null, nota: sig.join(' · ') }))
+      for (const i of lista) if (['adm-cartera', 'adm-vencida', 'adm-pausados'].includes(i.id)) i.acumulado = true
+      const dso = lista.find(i => i.id === 'adm-dso'); if (dso) dso.unidad = 'días'
     } else if (sec.id === 'rh') {
       lista = [
         auto('rh-plantilla', 'Plantilla', 'Personas activas en el Directorio', activos.length, {
@@ -403,7 +510,13 @@ export function calcularIndicadores({ mes, datos, aditivas, ausencias, motivos, 
           detalle: { tipo: 'tabla', columnas: ['Motivo', 'Días'], filas: Object.entries(porMotivo).sort((a, b) => b[1] - a[1]).map(([m, d]) => [m, { num: d }]) },
         }),
         auto('rh-capacitacion', 'Capacitación', 'Horas de capacitación registradas en el mes', horasCap, { tipo: 'horas', sentido: null, meta: null, nota: 'Actividades de Toggl/Track que dicen "CAP" o "capacitación"' }),
+        auto('rh-utilizacion', 'Utilización', 'Utilización promedio por persona (horas ÷ capacidad)', r.totales.utilizacion, { meta: 85, nota: `${r.totales.habiles} días hábiles × 8 h` }),
+        auto('rh-indirectas', 'Indirectas', 'Personas con más de 25% de horas indirectas', r.personas.filter(g => g.horas > 0 && g.pctIndirectas > 25).length, {
+          tipo: 'num', sentido: 'menor', meta: 0, unidad: 'personas',
+          detalle: { tipo: 'tabla', columnas: ['Persona', 'Horas', 'Indirectas', '% indirectas'], filas: r.personas.filter(g => g.horas > 0 && g.pctIndirectas > 25).map(g => [g.nombre, { horas: g.horas }, { horas: g.indirectas }, { pct: g.pctIndirectas }]) },
+        }),
       ]
+      lista[0].unidad = 'personas'; lista[0].acumulado = true; lista[1].unidad = 'días'
     }
     // Lo que ya sale solo deja de pedirse a mano
     const yaAuto = new Set([
@@ -412,7 +525,8 @@ export function calcularIndicadores({ mes, datos, aditivas, ausencias, motivos, 
       ...(egresoMes ? ['adm-egresos'] : []),
     ])
     const manuales = (MANUALES[sec.id] || []).filter(d => !yaAuto.has(d.id)).map(manual)
-    return { ...sec, indicadores: [...lista, ...manuales], comentario: cap['coment:' + sec.id] || null }
+    const indicadores = [...lista, ...manuales].map(i => ({ ...i, ...clasificar(i, sec.id) }))
+    return { ...sec, indicadores, comentario: cap['coment:' + sec.id] || null }
   })
 
   const todos = secciones.flatMap(s => s.indicadores.filter(i => !i.esMeta))
@@ -423,7 +537,42 @@ export function calcularIndicadores({ mes, datos, aditivas, ausencias, motivos, 
     manuales: todos.filter(i => i.fuente === 'manual').length,
     enRojo: todos.filter(i => i.tono === 'mal').length,
   }
-  return { r, secciones, resumen }
+  return { r, secciones, resumen, rc }
+}
+
+// ── Grupo (dentro del área) y etapa del ciclo del negocio de cada indicador ──
+// Etapas: vender → contratar → proyectar → producir → estimar → cobrar → resultado (que vuelve a la meta de venta)
+export const ETAPAS = [['vender', 'Vender'], ['contratar', 'Contratar'], ['proyectar', 'Proyectar'], ['producir', 'Producir'], ['estimar', 'Estimar'], ['cobrar', 'Cobrar'], ['resultado', 'Resultado']]
+const REGLAS = [
+  // [prueba sobre el id, grupo, etapa]
+  [/-(a01|horas|directas|a05|a03|util|sinconcepto)$/, 'Producción', 'producir'],
+  [/^(cv|cx|me)-(a02|estimado|contrato)$/, 'Dinero', 'estimar'],
+  [/^(cv|cx|me)-(activos|pasados)$/, 'Proyectos y alcance', 'producir'],
+  [/^(cv|cx|me)-atrasados$/, 'Proyectos y alcance', 'proyectar'],
+  [/^cv-a04$/, 'Proyectos y alcance', 'contratar'],
+  [/^neg-(backlog)$/, 'Dinero', 'contratar'],
+  [/^neg-(tarifa|ingreso-persona|estimado)$/, 'Dinero', 'estimar'],
+  [/^neg-(utilizacion|indirectas|activos)$/, 'Producción', 'producir'],
+  [/^neg-precision$/, 'Producción', 'proyectar'],
+  [/^cal-a01$/, 'Calidad del trabajo', 'producir'],
+  [/^cal-(errores)$/, 'Calidad del trabajo', 'producir'],
+  [/^cal-sincausa$/, 'Calidad del trabajo', 'proyectar'],
+  [/^com-(ventas|cumplimiento|ticket|recurrentes)$/, 'Venta', 'vender'],
+  [/^com-(generadas|ganadas|pipeline|cobertura)$/, 'Pipeline', 'vender'],
+  [/^com-(conversion|ciclo|propuestas|seguimientos)$/, 'Eficiencia', 'vender'],
+  [/^adm-(factura|atiempo|porestimar)$/, 'Facturación', 'estimar'],
+  [/^adm-(aditivas|pausados)$/, 'Facturación', 'contratar'],
+  [/^adm-(cobrado|recuperacion|cartera|vencida|dso|plazo)$/, 'Cobranza', 'cobrar'],
+  [/^adm-(resultado|egresos|flujo)$/, 'Resultado', 'resultado'],
+  [/^rh-(plantilla)$/, 'Plantilla', 'producir'],
+  [/^rh-(ausencias|indirectas)$/, 'Asistencia y horas', 'producir'],
+  [/^rh-(capacitacion|utilizacion)$/, 'Desarrollo', 'producir'],
+]
+const ETAPA_SECCION = { comercial: 'vender', com: 'vender', admin: 'resultado', calidad: 'resultado', negocio: 'resultado' }
+export function clasificar(i, secId) {
+  if (i.fuente === 'manual') return { grupo: 'Captura a mano', etapa: i.etapa || ETAPA_SECCION[secId] || 'producir' }
+  const r = REGLAS.find(([re]) => re.test(i.id))
+  return { grupo: r ? r[1] : 'Otros', etapa: r ? r[2] : 'producir' }
 }
 
 // Formatos compartidos con la página

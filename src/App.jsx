@@ -23,6 +23,7 @@ import Track from './pages/Track'
 import Checador from './pages/Checador'
 import Desempeno from './pages/Desempeno'
 import Indicadores from './pages/Indicadores'
+import IndicadoresPresentacion from './pages/IndicadoresPresentacion'
 import Cobranza from './pages/Cobranza'
 import Comercial from './pages/Comercial'
 import Finanzas from './pages/Finanzas'
@@ -70,6 +71,7 @@ export default function App() {
         <Route path="/reporte-cx" element={<PrivateRoute><ReporteCx /></PrivateRoute>} />
         <Route path="/desempeno" element={<PrivateRoute><Desempeno /></PrivateRoute>} />
         <Route path="/indicadores" element={<PrivateRoute><Indicadores /></PrivateRoute>} />
+        <Route path="/indicadores/presentacion" element={<PrivateRoute><IndicadoresPresentacion /></PrivateRoute>} />
         <Route path="/cobranza" element={<PrivateRoute><Cobranza /></PrivateRoute>} />
         <Route path="/comercial" element={<PrivateRoute><Comercial /></PrivateRoute>} />
         <Route path="/finanzas" element={<PrivateRoute><Finanzas /></PrivateRoute>} />
