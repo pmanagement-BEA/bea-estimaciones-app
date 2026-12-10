@@ -3,7 +3,8 @@
 // más una biblioteca de recursos LEED v5. Retroactivo: se puede correr para todos los proyectos activos.
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { supabase } from '../lib/supabase'
-import { cargarExcelJS } from '../lib/cargarModulo'
+import { cargarExcelJS, cargarJSZip } from '../lib/cargarModulo'
+import { exportarOficiales } from '../lib/plantillasUSGBC'
 import {
   servicios as buscarServicios, ESCENARIOS, HORIZONTES, horizonteDe, CUESTIONARIO, USOS, MESES, brief, FESEN, IMPACTO, BIBLIOTECA, PRECISION_TXT, fueraDeMexico, ubicar, evaluarPunto, filasPeligros, sugerirPrioritarios,
   nivelTxt, carbono, cargarEvaluaciones, guardarEvaluacion, exportarExcel,
@@ -160,7 +161,7 @@ function Proyecto({ p, ev, onCambio }) {
         <summary><span>IPp3 · Evaluación de carbono</span><span className="sub">{cb.anual > 0 ? `${fmtT(cb.anual)} tCO2e/año operativas` : 'sin consumos'}</span></summary>
         <p className="sub">La proyección oficial a 25 años la entrega USGBC con EAp1, EAp5 y MRp2; esto es un cálculo indicativo para planear. Factor de la red: <a href={FESEN.url} target="_blank" rel="noreferrer">{FESEN.valor} {FESEN.unidad}</a> ({FESEN.fuente}).</p>
         <div className="lv-cb">
-          {[['kwh', 'Electricidad (kWh/año)'], ['gasM3', 'Gas natural (m³/año)'], ['refrigeranteKg', 'Carga de refrigerante (kg)'], ['gwp', 'GWP del refrigerante'], ['fugaPct', 'Fuga anual (%)']].map(([k, t]) => (
+          {[['areaM2', 'Área del proyecto (m²)'], ['kwh', 'Electricidad (kWh/año)'], ['gasM3', 'Gas natural (m³/año)'], ['refrigeranteKg', 'Carga de refrigerante (kg)'], ['gwp', 'GWP del refrigerante'], ['fugaPct', 'Fuga anual (%)']].map(([k, t]) => (
             <label key={k} className="lv-cb-c"><span className="lv-lab">{t}</span><Texto valor={ev?.carbono?.[k]} inputMode="decimal" placeholder={k === 'fugaPct' ? '2' : '0'} onGuardar={v => setCb(k, v)} /></label>
           ))}
         </div>
@@ -213,7 +214,8 @@ function Proyecto({ p, ev, onCambio }) {
       )}
 
       <div className="ix-tools" style={{ justifyContent: 'flex-start', marginTop: 10 }}>
-        <button className="btn btn-outline" type="button" disabled={!ev} onClick={() => exportarExcel(p, ev, cargarExcelJS).catch(e => setError(e.message))}>Exportar a Excel</button>
+        <button className="btn btn-primary" type="button" disabled={!ev?.automatico?.clima || !!estado} onClick={async () => { setEstado('Llenando los formatos oficiales…'); try { await exportarOficiales(p, ev, cargarJSZip) } catch (e) { setError(e.message) } setEstado('') }}>Formatos oficiales USGBC</button>
+        <button className="btn btn-outline" type="button" disabled={!ev} onClick={() => exportarExcel(p, ev, cargarExcelJS).catch(e => setError(e.message))}>Exportar a Excel (formato BEA)</button>
       </div>
     </div>
   )
