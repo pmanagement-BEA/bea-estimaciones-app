@@ -1,53 +1,55 @@
-// Indicadores del mes (RC-DI-05): el reporte mensual por área que antes se capturaba a mano.
-// Lo automático sale de la app; lo que aún no existe se captura aquí mismo y queda guardado por mes.
+// Indicadores del mes (RC-DI-05) como reporte: resumen ejecutivo, lo que requiere atención, el ciclo del negocio,
+// los indicadores de cada área, la captura de cada responsable (con palomita y envío, como una estimación)
+// y la presentación imprimible. Todo plegado; se despliega lo que se quiere ver.
+// Capturan y envían solo quienes ven Desempeño (coordinadores, área administrativa y Dirección).
 import { Fragment, useCallback, useEffect, useMemo, useState } from 'react'
 import { useNavigate } from 'react-router-dom'
 import { useAuth } from '../hooks/useAuth'
 import { useVeDesempeno } from '../hooks/useVeDesempeno'
-import { cargarIndicadores, cargarCaptura, calcularIndicadores, guardarCaptura, SECCIONES_IND, fmt, num1, pctTxt } from '../lib/indicadores'
+import { cargarIndicadores, cargarCaptura, cargarEnvios, guardarItem, guardarEnvio, SECCIONES_IND, fmt, num1, pctTxt } from '../lib/indicadores'
+import { armarReporte, itemsDeCaptura, guardarSnapshot, valorTxt, metaTxt, formato, TONO, esDireccionGeneral } from '../lib/indicadoresReporte'
 import { mesIso, textoMes } from '../lib/proyecciones'
 
-const TONO_TXT = { ok: 'En meta', medio: 'Cerca', mal: 'Fuera de meta' }
+const lower = s => String(s || '').toLowerCase().trim()
+const AREA_A_SECCION = { 'Consultoría': 'cv', 'Commissioning': 'cx', 'Modelación': 'me' }
+const mesAnteriorDe = () => { const d = new Date(); d.setDate(1); d.setMonth(d.getMonth() - 1); return mesIso(d) }
+const mesCorto = m => textoMes(m).split(' ')[0]
 
-function valorTxt(i) {
-  const v = i.valor
-  if (i.tipo === 'texto') return i.texto || '—'
-  if (v == null || Number.isNaN(v)) return '—'
-  if (i.tipo === 'pct') return pctTxt(v, v < 10 ? 1 : 0)
-  if (i.tipo === 'dinero') return fmt(v)
-  if (i.tipo === 'horas') return `${num1(v)} h`
-  if (i.tipo === 'sino') return v ? 'Sí' : 'No'
-  return num1(v)
+// ── Piezas chicas ───────────────────────────────────────────────────────────
+function Pills({ c }) {
+  const orden = [['mal', 'mal'], ['medio', 'ojo'], ['ok', 'bien'], ['sin', 'sin dato']]
+  return <span className="ix-pills">{orden.filter(([k]) => c[k]).map(([k, t]) => <span key={k} className={`ix-pill ${k}`}>{c[k]} {t}</span>)}</span>
 }
-function metaTxt(i) {
-  if (i.meta == null) return '—'
-  const signo = i.sentido === 'menor' ? '≤ ' : i.sentido === 'mayor' ? '≥ ' : ''
-  if (i.tipo === 'pct') return signo + pctTxt(i.meta)
-  if (i.tipo === 'dinero') return signo + fmt(i.meta)
-  if (i.tipo === 'sino') return 'Sí'
-  return signo + num1(i.meta)
+function Barra({ c, alto }) {
+  const total = (c.ok + c.medio + c.mal + c.sin + c.neutro) || 1
+  return (
+    <span className={`ix-stk${alto ? ' alto' : ''}`} aria-hidden="true">
+      {['ok', 'medio', 'mal', 'neutro', 'sin'].filter(k => c[k]).map(k => <span key={k} className={k} style={{ width: `${c[k] / total * 100}%` }} />)}
+    </span>
+  )
 }
-function refTxt(i) {
-  const r = i.ref
-  if (!r) return null
-  const f = v => (i.tipo === 'dinero' ? fmt(v) : i.tipo === 'pct' ? pctTxt(v, v < 10 ? 1 : 0) : num1(v))
-  return { corto: f(r.promedio), largo: `Promedio de ${r.meses} meses: ${f(r.promedio)} · rango típico ${f(r.p25)}–${f(r.p75)} · mejor ${f(i.sentido === 'menor' ? r.min : r.max)} · peor ${f(i.sentido === 'menor' ? r.max : r.min)}` }
+function Spark({ serie, tono }) {
+  const v = (serie || []).map(x => x.valor).filter(x => x != null && Number.isFinite(x))
+  if (v.length < 3) return null
+  const mn = Math.min(...v), mx = Math.max(...v), W = 200, H = 28
+  const pts = v.map((y, k) => [k / (v.length - 1) * W, H - 3 - (y - mn) / ((mx - mn) || 1) * (H - 6)])
+  return (
+    <svg className="ix-spark" viewBox={`0 0 ${W} ${H}`} preserveAspectRatio="none" aria-hidden="true">
+      <polyline points={pts.map(p => p.join(',')).join(' ')} fill="none" stroke="currentColor" strokeWidth="1.5" vectorEffect="non-scaling-stroke" />
+      <circle cx={W} cy={pts.at(-1)[1]} r="3" className={`ix-sp-${tono || 'neutro'}`} />
+    </svg>
+  )
 }
-async function editarMeta(i, mes, alGuardar) {
-  const actual = i.meta == null ? '' : String(i.meta)
-  const v = prompt(`Meta de "${i.nombre}" para este mes${i.tipo === 'pct' ? ' (en %)' : ''}.\nDéjala vacía para volver a la meta por omisión.`, actual)
-  if (v === null) return
-  const limpio = v.replace(/[$,%\s]/g, '')
-  try { await guardarCaptura(mes, 'meta:' + i.id, { valor: limpio === '' ? null : Number(limpio) }); alGuardar() } catch (e) { alert(e.message || String(e)) }
-}
+const Punto = ({ t }) => <span className={`ix-dot ${t || 'sin'}`} title={TONO[t || ''] || 'informativo'} />
+const cuentaRapida = l => { const c = { ok: 0, medio: 0, mal: 0, sin: 0, neutro: 0 }; for (const i of l) { if (i.tono) c[i.tono]++; else if (i.valor == null) c.sin++; else c.neutro++ } return c }
 
 function Celda({ c }) {
   if (c == null || typeof c !== 'object') return <td>{c ?? '—'}</td>
-  if ('pct' in c) return <td className="n">{pctTxt(c.pct, c.pct != null && c.pct < 10 ? 1 : 0)}</td>
+  if ('pct' in c) return <td className="n">{pctTxt(c.pct, c.pct != null && Math.abs(c.pct) < 10 ? 1 : 0)}</td>
   if ('dinero' in c) return <td className="n">{fmt(c.dinero)}{c.moneda === 'USD' ? ' USD' : ''}</td>
   if ('horas' in c) return <td className="n">{num1(c.horas)} h</td>
   if ('num' in c) return <td className="n">{num1(c.num)}</td>
-  if ('indice' in c) return <td className={`n ${c.indice >= 1 ? 'ok' : c.indice >= 0.8 ? 'medio' : 'mal'}`}>{c.indice.toFixed(2)}</td>
+  if ('indice' in c) return <td className={`n ${c.indice >= 95 ? 'ok' : c.indice >= 90 ? 'medio' : 'mal'}`}>{pctTxt(c.indice)}</td>
   return <td>—</td>
 }
 function TablaDetalle({ columnas, filas, vacio = 'Sin datos en el mes' }) {
@@ -69,117 +71,192 @@ function Detalle({ d }) {
   return <><TablaDetalle columnas={d.columnas} filas={d.filas} />{d.pie && <p className="sub">{d.pie}</p>}</>
 }
 
-/** Campo de captura: guarda al salir del campo (o al elegir sí/no). */
-function Captura({ i, mes, deshabilitado, alGuardar }) {
-  const inicial = i.tipo === 'sino' ? (i.texto || '') : i.capturado?.valor != null ? String(+i.capturado.valor) : ''
-  const [v, setV] = useState(inicial)
-  const [estado, setEstado] = useState('')
-  useEffect(() => { setV(inicial) }, [inicial])
-  const guardar = async nuevo => {
-    if (nuevo === inicial) return
-    setEstado('guardando')
-    try {
-      await guardarCaptura(mes, i.id, i.tipo === 'sino' ? { texto: nuevo } : { valor: nuevo === '' ? null : Number(String(nuevo).replace(/[$,\s]/g, '')) })
-      setEstado('ok'); alGuardar()
-    } catch (e) { setEstado('error'); alert('No se pudo guardar: ' + (e.message || e)) }
-  }
-  if (i.tipo === 'sino') return (
-    <select className="input ind-input" value={v} disabled={deshabilitado} aria-label={i.nombre} onChange={e => { setV(e.target.value); guardar(e.target.value) }}>
-      <option value="">—</option><option>Sí</option><option>No</option>
-    </select>
-  )
+/** Tabla de indicadores: mes anterior, mes, meta e histórico, todo en la misma unidad; los que tienen desglose se abren. */
+function TablaIndicadores({ lista, rep }) {
+  const [abiertos, setAbiertos] = useState(() => new Set())
+  const alternar = id => setAbiertos(s => { const n = new Set(s); if (n.has(id)) n.delete(id); else n.add(id); return n })
   return (
-    <span className="ind-captura">
-      {i.tipo === 'dinero' && <span className="sub">$</span>}
-      <input className="input ind-input" inputMode="decimal" value={v} disabled={deshabilitado} placeholder="Capturar" aria-label={i.nombre}
-        onChange={e => setV(e.target.value)} onBlur={() => guardar(v.trim())} onKeyDown={e => e.key === 'Enter' && e.currentTarget.blur()} />
-      {i.tipo === 'pct' && <span className="sub">%</span>}
-      {estado === 'guardando' && <span className="sub">…</span>}
-      {estado === 'ok' && <span className="ind-ok" aria-label="Guardado">✓</span>}
-    </span>
+    <div className="dsp-tabla-wrap">
+      <table className="dsp-tabla ix-tabla">
+        <thead><tr><th>Indicador</th><th className="n">{mesCorto(rep.ant)}</th><th className="n">{mesCorto(rep.r.mes)}</th><th className="n">Meta</th><th className="n" title="Promedio de los meses anteriores">Histórico</th></tr></thead>
+        <tbody>
+          {lista.map(i => {
+            const abierto = abiertos.has(i.id)
+            return (
+              <Fragment key={i.id}>
+                <tr className={i.detalle ? 'ind-clic' : ''} onClick={i.detalle ? () => alternar(i.id) : undefined}>
+                  <td>
+                    <Punto t={i.tono} />
+                    {i.codigo && <span className="ind-codigo">{i.codigo}</span>}
+                    <span className="ind-nombre">{i.detalle && <span className="ind-flecha">{abierto ? '▾' : '▸'}</span>}{i.nombre}</span>
+                    <div className="sub ind-nota">{i.fuente === 'auto' ? 'Automático' : 'Captura a mano'}{i.nota ? ` · ${i.nota}` : ''}</div>
+                    {i.comentario && <div className="ix-coment">{i.comentario}{i.fechaLimite ? ` · fecha límite ${i.fechaLimite}` : ''}</div>}
+                  </td>
+                  <td className="n sub">{formato(i, i.anterior)}</td>
+                  <td className="n"><b>{valorTxt(i)}</b></td>
+                  <td className="n sub">{metaTxt(i)}</td>
+                  <td className="n sub">{i.ref ? formato(i, i.ref.promedio) : '—'}</td>
+                </tr>
+                {abierto && <tr className="ind-detalle"><td colSpan={5}><Detalle d={i.detalle} /></td></tr>}
+              </Fragment>
+            )
+          })}
+        </tbody>
+      </table>
+    </div>
   )
 }
-
-function Comentario({ sec, mes, deshabilitado, alGuardar }) {
-  const inicial = sec.comentario?.texto || ''
-  const [v, setV] = useState(inicial)
-  const [estado, setEstado] = useState('')
-  useEffect(() => { setV(inicial) }, [inicial])
-  const guardar = async () => {
-    if (v === inicial) return
-    setEstado('guardando')
-    try { await guardarCaptura(mes, 'coment:' + sec.id, { texto: v }); setEstado('ok'); alGuardar() } catch (e) { setEstado('error'); alert('No se pudo guardar: ' + (e.message || e)) }
-  }
+function Grupos({ sec, rep }) {
+  const lista = sec.indicadores.filter(i => !i.esMeta)
+  return [...new Set(lista.map(i => i.grupo))].map(g => {
+    const l = lista.filter(i => i.grupo === g)
+    return (
+      <details key={g} className="ix-sub">
+        <summary><span>{g} · {l.length}</span><Pills c={cuentaRapida(l)} /></summary>
+        <TablaIndicadores lista={l} rep={rep} />
+      </details>
+    )
+  })
+}
+function Top10({ filas, meses }) {
+  if (!filas?.length) return null
+  const clase = v => (v == null ? '' : v >= 95 ? 'ok' : v >= 90 ? 'medio' : 'mal')
   return (
-    <div className="ind-coment">
-      <label className="sub" htmlFor={'c-' + sec.id}>Temas clave del mes, especial atención y proyectos en puerta</label>
-      <textarea id={'c-' + sec.id} className="input" rows={3} value={v} disabled={deshabilitado} onChange={e => setV(e.target.value)} onBlur={guardar}
-        placeholder="Lo que no sale de los números: avances, riesgos, pendientes con el cliente…" />
-      <span className="sub ind-sello">
-        {estado === 'guardando' ? 'Guardando…' : estado === 'ok' ? 'Guardado ✓' : sec.comentario ? `Última edición: ${sec.comentario.actualizado_por} · ${new Date(sec.comentario.updated_at).toLocaleString('es-MX', { dateStyle: 'medium', timeStyle: 'short' })}` : ''}
-      </span>
-      <div className="ind-coment-print">{v}</div>
+    <details className="ix-sub">
+      <summary><span>Top {filas.length} de proyectos por índice de desempeño</span><span className="sub">verde ≥ 95% · los meses anteriores se guardan al enviar</span></summary>
+      <div className="dsp-tabla-wrap">
+        <table className="dsp-tabla ix-heat">
+          <thead><tr><th>Proyecto</th>{meses.map(m => <th key={m} className="n">{mesCorto(m).slice(0, 3)}</th>)}</tr></thead>
+          <tbody>{filas.map(f => <tr key={f.clave}><td>{f.titulo}</td>{f.valores.map((v, k) => <td key={k} className={`n ${clase(v)}`}>{v == null ? '—' : pctTxt(v, 1)}</td>)}</tr>)}</tbody>
+        </table>
+      </div>
+    </details>
+  )
+}
+function Seccion({ id, etiqueta, titulo, texto, children }) {
+  return (
+    <section className="card ix-sec" id={id}>
+      <div className="ix-sh"><div className="ix-lab">{etiqueta}</div><div><h2>{titulo}</h2>{texto && <p className="sub">{texto}</p>}</div></div>
+      {children}
+    </section>
+  )
+}
+export function TemasVista({ texto }) {
+  let temas = []
+  try { temas = JSON.parse(texto || '[]').filter(t => t.titulo || t.texto) } catch { temas = [] }
+  if (!temas.length) return <p className="sub">Todavía no hay temas capturados.</p>
+  return <div className="ix-temas">{temas.map((t, k) => <div key={k} className="ix-tema"><b>{t.titulo}</b><p>{t.texto}</p>{t.estado && <span className="ix-pill ok">{t.estado}</span>}</div>)}</div>
+}
+
+// ── Captura ─────────────────────────────────────────────────────────────────
+function CampoTexto({ valor, onGuardar, deshabilitado, area, ...props }) {
+  const [v, setV] = useState(valor || '')
+  useEffect(() => { setV(valor || '') }, [valor])
+  const C = area ? 'textarea' : 'input'
+  return <C className="input" value={v} disabled={deshabilitado} onChange={e => setV(e.target.value)} onBlur={() => v !== (valor || '') && onGuardar(v)} {...props} />
+}
+function Temas({ fila, onGuardar, deshabilitado }) {
+  let temas = []
+  try { temas = JSON.parse(fila?.texto || '[]') } catch { temas = [] }
+  const guardar = l => onGuardar({ texto: JSON.stringify(l) })
+  const cambiar = (k, campo, v) => guardar(temas.map((t, j) => (j === k ? { ...t, [campo]: v } : t)))
+  return (
+    <div className="ix-temas-ed">
+      {temas.map((t, k) => (
+        <div key={k} className="ix-tema-ed">
+          <CampoTexto valor={t.titulo} placeholder="Título" aria-label="Título del tema" deshabilitado={deshabilitado} onGuardar={v => cambiar(k, 'titulo', v)} />
+          <CampoTexto valor={t.texto} placeholder="Qué pasó" aria-label="Descripción del tema" deshabilitado={deshabilitado} onGuardar={v => cambiar(k, 'texto', v)} />
+          <CampoTexto valor={t.estado} placeholder="Estado (Completado, Cierra 11 dic…)" aria-label="Estado del tema" deshabilitado={deshabilitado} onGuardar={v => cambiar(k, 'estado', v)} />
+          {!deshabilitado && <button className="btn btn-outline btn-sm" type="button" onClick={() => guardar(temas.filter((_, j) => j !== k))}>Quitar</button>}
+        </div>
+      ))}
+      {!deshabilitado && temas.length < 8 && <button className="btn btn-outline btn-sm" type="button" onClick={() => guardar([...temas, { titulo: '', texto: '', estado: '' }])}>Agregar tema</button>}
     </div>
   )
 }
 
-function Seccion({ sec, mes, abiertos, alternar, sinTabla, recargar }) {
-  const autos = sec.indicadores.filter(i => i.fuente === 'auto').length
+function PanelCaptura({ rep, crudo, mes, email, esDG, setCaptura, setEnvios }) {
+  const yo = crudo.datos.directorio.find(d => lower(d.email) === lower(email))
+  const [secId, setSecId] = useState(() => (esDG ? 'negocio' : AREA_A_SECCION[yo?.area] || 'admin'))
+  const [error, setError] = useState('')
+  const [enviando, setEnviando] = useState(false)
+  const sec = rep.secciones.find(s => s.id === secId)
+  const envio = crudo.envios?.[secId]
+  const enviada = envio?.estado === 'enviada'
+  const items = itemsDeCaptura(sec)
+  const cap = crudo.captura || {}
+  const listos = items.filter(it => cap[it.clave]?.listo).length
+  const sinTabla = !!crudo.envios?._sinTabla
+
+  const guardar = async (clave, cambios) => {
+    setError('')
+    try { await guardarItem(mes, clave, cambios); setCaptura(await cargarCaptura(mes)) } catch (e) { setError('No se pudo guardar: ' + (e.message || e)) }
+  }
+  const enviar = async estado => {
+    setEnviando(true); setError('')
+    try {
+      if (estado === 'enviada') await guardarSnapshot(mes, sec, rep.top)
+      await guardarEnvio(mes, secId, estado)
+      setEnvios(await cargarEnvios(mes))
+    } catch (e) { setError((estado === 'enviada' ? 'No se pudo enviar: ' : 'No se pudo reabrir: ') + (e.message || e)) }
+    setEnviando(false)
+  }
+
   return (
-    <section className="card dsp-seccion ind-seccion" id={'ind-' + sec.id}>
-      <div className="dsp-seccion-tit"><h3>{sec.nombre}</h3><span className="sub">{sec.responsable} · {autos} automáticos · {sec.indicadores.length - autos} de captura</span></div>
-      <div className="dsp-tabla-wrap">
-        <table className="dsp-tabla ind-tabla">
-          <thead><tr><th>Indicador</th><th>Fuente</th><th className="n">Resultado</th><th className="n">Meta</th><th className="n" title="Promedio de los meses anteriores (pasa el cursor para ver el rango típico)">Histórico</th><th>Estado</th></tr></thead>
-          <tbody>
-            {sec.indicadores.map(i => {
-              const abierto = abiertos.has(i.id)
-              return (
-                <Fragment key={i.id}>
-                  <tr className={i.detalle ? 'ind-clic' : ''} onClick={i.detalle ? () => alternar(i.id) : undefined}>
-                    <td>
-                      {i.codigo && <span className="ind-codigo">{i.codigo}</span>}
-                      <span className="ind-nombre">{i.detalle && <span className="ind-flecha no-print">{abierto ? '▾' : '▸'}</span>}{i.nombre}</span>
-                      {i.nota && <div className="sub ind-nota">{i.nota}</div>}
-                      {i.frecuencia && i.fuente === 'manual' && <div className="sub ind-nota">{i.frecuencia}</div>}
-                    </td>
-                    <td><span className={`ind-fuente ${i.fuente}`}>{i.fuente === 'auto' ? 'Automático' : 'Captura'}</span></td>
-                    <td className="n" onClick={e => i.fuente === 'manual' && e.stopPropagation()}>
-                      {i.fuente === 'manual'
-                        ? <><span className="no-print"><Captura i={i} mes={mes} deshabilitado={sinTabla} alGuardar={recargar} /></span><span className="dsp-solo-print">{valorTxt(i)}</span></>
-                        : <b>{valorTxt(i)}</b>}
-                    </td>
-                    <td className="n" onClick={e => e.stopPropagation()}>
-                      {metaTxt(i)}
-                      {(i.sentido || i.meta != null) && !sinTabla && <button className="ind-editar no-print" title="Cambiar la meta de este mes" onClick={() => editarMeta(i, mes, recargar)}>✎</button>}
-                    </td>
-                    <td className="n sub" title={refTxt(i)?.largo}>{refTxt(i)?.corto || '—'}</td>
-                    <td>{i.tono ? <span className={`ind-tono ${i.tono}`}>{TONO_TXT[i.tono]}</span> : <span className="sub">—</span>}</td>
-                  </tr>
-                  {abierto && <tr className="ind-detalle"><td colSpan={6}><Detalle d={i.detalle} /></td></tr>}
-                </Fragment>
-              )
-            })}
-          </tbody>
-        </table>
+    <div className="ix-panel">
+      <div className="ix-who">
+        <label htmlFor="ix-area">Área que capturas</label>
+        <select id="ix-area" className="input" value={secId} onChange={e => setSecId(e.target.value)}>
+          {rep.secciones.map(s => <option key={s.id} value={s.id}>{s.corto}{crudo.envios?.[s.id]?.estado === 'enviada' ? ' · enviada' : ''}</option>)}
+        </select>
+        <span className={`ix-estado ${enviada ? 'ok' : 'medio'}`}>{enviada ? 'Enviada' : 'Borrador'}</span>
+        <span className="sub">{enviada ? `por ${envio.enviado_por} · ${new Date(envio.enviado_at).toLocaleString('es-MX', { dateStyle: 'medium', timeStyle: 'short' })}` : `${listos} de ${items.length} listos`}</span>
       </div>
-      <Comentario sec={sec} mes={mes} deshabilitado={sinTabla} alGuardar={recargar} />
-    </section>
+      {sinTabla && <div className="dsp-error">Falta correr en Supabase <code>supabase/migration_2026_12_indicadores_captura.sql</code> para palomear y enviar.</div>}
+      {error && <div className="dsp-error">{error}</div>}
+      <div className="ix-ck head"><span /><span>Dato</span><span>Valor</span><span>Comentario o acción requerida</span><span>Fecha límite</span></div>
+      {items.map(it => {
+        const f = cap[it.clave]
+        const bloq = enviada || sinTabla
+        const ancho = it.tipo === 'texto' || it.tipo === 'temas'
+        return (
+          <div key={it.clave} className={`ix-ck${f?.listo ? ' hecho' : ''}${ancho ? ' ancho' : ''}`}>
+            <input type="checkbox" id={'ck-' + it.clave} checked={!!f?.listo} disabled={bloq} aria-label={`Listo: ${it.nombre}`} onChange={e => guardar(it.clave, { listo: e.target.checked })} />
+            <label htmlFor={'ck-' + it.clave}>
+              {it.nombre}
+              <span className="sub">{it.i ? (it.tipo === 'nota' ? `${valorTxt(it.i)} · meta ${metaTxt(it.i)}` : it.i.meta != null ? `meta ${metaTxt(it.i)}` : it.i.frecuencia || '') : it.ayuda || ''}</span>
+            </label>
+            {it.tipo === 'valor' && (it.i.tipo === 'sino'
+              ? <select className="input" value={f?.texto || ''} disabled={bloq} aria-label={it.nombre} onChange={e => guardar(it.clave, { texto: e.target.value })}><option value="">—</option><option>Sí</option><option>No</option></select>
+              : <CampoTexto valor={f?.valor != null ? String(+f.valor) : ''} inputMode="decimal" placeholder={it.i.tipo === 'pct' ? '%' : it.i.tipo === 'dinero' ? '$' : 'Valor'} aria-label={it.nombre} deshabilitado={bloq}
+                  onGuardar={v => guardar(it.clave, { valor: v.trim() === '' ? null : Number(v.replace(/[$,%\s]/g, '')) })} />)}
+            {it.tipo === 'nota' && <span className="sub">automático</span>}
+            {it.tipo === 'texto' && <CampoTexto area={!it.corto} rows={4} valor={f?.texto} aria-label={it.nombre} deshabilitado={bloq} placeholder={it.corto ? 'Ej. Noviembre cerró con resultado positivo, pero cobró lento' : 'Desempeño operativo, highlights, aditivas, estimación…'} onGuardar={v => guardar(it.clave, { texto: v })} />}
+            {it.tipo === 'temas' && <Temas fila={f} deshabilitado={bloq} onGuardar={c => guardar(it.clave, c)} />}
+            {!ancho && <CampoTexto valor={f?.comentario} placeholder={it.tipo === 'nota' ? 'Causa y acción' : 'Comentario'} aria-label={'Comentario de ' + it.nombre} deshabilitado={bloq} onGuardar={v => guardar(it.clave, { comentario: v })} />}
+            {!ancho && <input type="date" className="input" value={f?.fecha_limite || ''} disabled={bloq} aria-label={'Fecha límite de ' + it.nombre} onChange={e => guardar(it.clave, { fecha_limite: e.target.value || null })} />}
+          </div>
+        )
+      })}
+      <div className="ix-acciones">
+        {enviada
+          ? (esDG ? <button className="btn btn-outline" type="button" disabled={enviando} onClick={() => enviar('borrador')}>Reabrir</button> : <span className="sub">Ya está enviada. Solo Dirección General la puede reabrir.</span>)
+          : <><span className="sub">{listos === items.length ? 'Todo palomeado.' : `Faltan ${items.length - listos} por palomear.`}</span>
+             <button className="btn btn-primary" type="button" disabled={enviando || listos < items.length || sinTabla} onClick={() => enviar('enviada')}>{enviando ? 'Enviando…' : 'Enviar mi parte'}</button></>}
+      </div>
+    </div>
   )
 }
 
+// ── Página ──────────────────────────────────────────────────────────────────
 export default function Indicadores() {
   const navigate = useNavigate()
   const { profile } = useAuth()
   const permiso = useVeDesempeno(profile?.email)
-  const [mes, setMes] = useState(() => {
-    // Por omisión, el mes anterior (el reporte se presenta a mes vencido)
-    const d = new Date(); d.setDate(1); d.setMonth(d.getMonth() - 1); return mesIso(d)
-  })
+  const [mes, setMes] = useState(mesAnteriorDe)
   const [crudo, setCrudo] = useState(null)
   const [error, setError] = useState('')
   const [cargando, setCargando] = useState(false)
-  const [abiertos, setAbiertos] = useState(() => new Set())
 
   const cargar = useCallback(async () => {
     setCargando(true); setError('')
@@ -188,65 +265,160 @@ export default function Indicadores() {
   }, [mes])
   useEffect(() => { if (permiso) cargar() }, [permiso, cargar])
 
-  // Al guardar una captura solo se vuelve a leer lo capturado (rápido), no todo el reporte
-  const recargarCaptura = useCallback(async () => {
-    const captura = await cargarCaptura(mes)
-    setCrudo(c => (c && c.mes === mes ? { ...c, captura } : c))
-  }, [mes])
+  const setCaptura = useCallback(captura => setCrudo(c => (c && c.mes === mes ? { ...c, captura } : c)), [mes])
+  const setEnvios = useCallback(envios => setCrudo(c => (c && c.mes === mes ? { ...c, envios } : c)), [mes])
 
-  const res = useMemo(() => {
+  const rep = useMemo(() => {
     if (!crudo || crudo.mes !== mes) return null
-    try { return calcularIndicadores(crudo) } catch (e) { console.error(e); return { error: e.message || String(e) } }
+    try { return armarReporte(crudo) } catch (e) { console.error(e); return { error: e.message || String(e) } }
   }, [crudo, mes])
-  const alternar = id => setAbiertos(s => { const n = new Set(s); if (n.has(id)) n.delete(id); else n.add(id); return n })
-  const sinTabla = !!crudo?.captura?._sinTabla
+  const esDG = useMemo(() => !!crudo?.datos.directorio.some(d => lower(d.email) === lower(profile?.email) && esDireccionGeneral(d.puesto)), [crudo, profile?.email])
 
   if (permiso == null) return <div className="main"><div className="spinner" /></div>
-  if (!permiso) return <div className="main"><div className="empty-state"><h3>Indicadores del mes</h3><p>Solo los ven coordinadores, administración, PMO y Dirección.</p></div></div>
+  if (!permiso) return <div className="main"><div className="empty-state"><h3>Indicadores del mes</h3><p>Solo los ven coordinadores, área administrativa y Dirección.</p></div></div>
+
+  const envios = crudo?.envios && !crudo.envios._sinTabla ? crudo.envios : {}
+  const enviadas = SECCIONES_IND.filter(s => envios[s.id]?.estado === 'enviada').length
+  const titular = crudo?.captura?.titular?.texto
+  const abrirTodo = (sel, abrir) => document.querySelectorAll(`${sel} details`).forEach(d => { d.open = abrir })
+  const irA = id => e => { e.preventDefault(); document.getElementById(id)?.scrollIntoView({ behavior: 'smooth', block: 'start' }) }
 
   return (
-    <div className="main dsp ind">
+    <div className="main dsp ind ix">
       <div className="page-header">
         <div>
           <h1 className="page-title">Indicadores <span className="accent">del mes</span></h1>
-          <div className="page-subtitle">Reporte RC-DI-05 · {textoMes(mes)}
-            <span className="dsp-solo-print"> · generado el {new Date().toLocaleString('es-MX', { dateStyle: 'medium', timeStyle: 'short' })}</span>
-          </div>
+          <div className="page-subtitle">Reporte RC-DI-05 · {textoMes(mes)}</div>
         </div>
-        <div className="flex no-print" style={{ gap: 8, alignItems: 'center' }}>
+        <div className="flex" style={{ gap: 8, alignItems: 'center', flexWrap: 'wrap' }}>
           <button className="btn btn-outline" onClick={() => navigate('/cobranza')}>Cobranza</button>
           <button className="btn btn-outline" onClick={() => navigate('/comercial')}>Comercial</button>
           <button className="btn btn-outline" onClick={() => navigate('/finanzas')}>Finanzas</button>
           <input type="month" className="input" value={mes} max={mesIso(new Date())} onChange={e => e.target.value && setMes(e.target.value)} aria-label="Mes del reporte" />
           <button className="btn btn-outline" onClick={cargar} disabled={cargando}>{cargando ? 'Actualizando…' : 'Actualizar'}</button>
-          <button className="btn btn-primary" onClick={() => { setAbiertos(new Set(res?.secciones?.flatMap(s => s.indicadores.filter(i => i.detalle).map(i => i.id)) || [])); setTimeout(() => window.print(), 300) }} disabled={!res?.secciones}>Exportar PDF</button>
+          <button className="btn btn-primary" onClick={() => navigate(`/indicadores/presentacion?mes=${mes}`)} disabled={!rep?.secciones}>Presentación</button>
         </div>
       </div>
 
-      {sinTabla && <div className="card dsp-error no-print">Para capturar y guardar comentarios falta correr en Supabase <code>supabase/migration_2026_12_indicadores_mes.sql</code>. Lo automático ya se ve.</div>}
       {error && <div className="card dsp-error">No se pudo cargar: {error}</div>}
-      {res?.error && <div className="card dsp-error">No se pudo calcular: {res.error}</div>}
+      {rep?.error && <div className="card dsp-error">No se pudo calcular: {rep.error}</div>}
 
-      {!res?.secciones ? (!error && <div className="spinner" />) : (
+      {!rep?.secciones ? (!error && <div className="spinner" />) : (
         <>
-          <div className="kpi-row ind-resumen">
-            <div className="stat-box dsp-kpi ok"><div className="stat-label">Se llenan solos</div><div className="stat-value">{res.resumen.automaticos} de {res.resumen.total}</div><div className="stat-sub">indicadores calculados con datos de la app</div></div>
-            <div className="stat-box dsp-kpi medio"><div className="stat-label">Captura a mano</div><div className="stat-value">{res.resumen.capturados} de {res.resumen.manuales}</div><div className="stat-sub">ya capturados este mes</div></div>
-            <div className={`stat-box dsp-kpi ${res.resumen.enRojo ? 'mal' : 'ok'}`}><div className="stat-label">Fuera de meta</div><div className="stat-value">{res.resumen.enRojo}</div><div className="stat-sub">indicadores en rojo</div></div>
-            <div className="stat-box dsp-kpi"><div className="stat-label">Proyectos activos</div><div className="stat-value">{res.r.totales.proyectosActivos}</div><div className="stat-sub">{res.r.totales.habiles} días hábiles en el mes</div></div>
+          <div className="card ix-portada">
+            <h2>{titular || `${textoMes(mes)}: ${rep.todos.filter(i => i.tono === 'ok').length} indicadores en meta y ${rep.rojos.length} fuera de meta`}</h2>
+            <p>{rep.todos.length} indicadores; {rep.resumen.automaticos} se llenan solos con BEApp. {rep.lecturas.slice(0, 2).map(l => `${l.t}: ${l.v}.`).join(' ')} {enviadas} de {SECCIONES_IND.length} áreas ya enviaron su captura.</p>
           </div>
 
-          <nav className="ind-nav no-print" aria-label="Secciones del reporte">
-            {SECCIONES_IND.map(s => <a key={s.id} href={'#ind-' + s.id} onClick={e => { e.preventDefault(); document.getElementById('ind-' + s.id)?.scrollIntoView({ behavior: 'smooth', block: 'start' }) }}>{s.nombre}</a>)}
+          <nav className="ix-nav" aria-label="Secciones">
+            {[['ix-resumen', 'Resumen ejecutivo'], ['ix-atencion', 'Requiere atención'], ['ix-ciclo', 'El ciclo del negocio'], ['ix-areas', 'Indicadores por área'], ['ix-captura', 'Mi captura'], ['ix-presentacion', 'Presentación']].map(([id, t]) => <a key={id} href={'#' + id} onClick={irA(id)}>{t}</a>)}
           </nav>
 
-          {res.secciones.map(sec => <Seccion key={sec.id} sec={sec} mes={mes} abiertos={abiertos} alternar={alternar} sinTabla={sinTabla} recargar={recargarCaptura} />)}
+          <Seccion id="ix-resumen" etiqueta="Resumen ejecutivo" titulo="Ocho cifras del mes, su tendencia y los temas clave" texto={`Cada cifra trae su cambio contra ${mesCorto(rep.ant).toLowerCase()} y, cuando hay historia, la línea de los últimos 12 meses.`}>
+            <div className="ix-figs">
+              {rep.figs.map(f => (
+                <div key={f.id} className={`ix-fig ${f.tono}`}>
+                  <div className="ix-fig-k">{f.nombre}</div>
+                  <div className="ix-fig-n">{f.valor}</div>
+                  <div className="sub">{[f.cambio, f.meta].filter(Boolean).join(' · ') || (f.i ? '' : 'sin datos este mes')}</div>
+                  <Spark serie={f.serie} tono={f.tono} />
+                </div>
+              ))}
+            </div>
+            <div className="ix-split">
+              <div>
+                <h3 className="ix-cap">Salud por área</h3>
+                <p className="sub">Todos los indicadores de cada área según su semáforo. Despliega para ver el detalle.</p>
+                <div className="ix-leg"><span><i className="ok" />Bien</span><span><i className="medio" />Ojo</span><span><i className="mal" />Mal</span><span><i className="neutro" />Informativo</span><span><i className="sin" />Sin dato</span></div>
+                {rep.salud.map(({ s, cuenta }) => (
+                  <details key={s.id} className="ix-det">
+                    <summary><span className="ix-hb"><span className="ix-hb-n">{s.corto}</span><Barra c={cuenta} alto /><span className="sub">{s.indicadores.filter(i => !i.esMeta).length}</span></span></summary>
+                    <div className="ix-body"><Grupos sec={s} rep={rep} /></div>
+                  </details>
+                ))}
+              </div>
+              <div>
+                <h3 className="ix-cap">Lo que dice el mes</h3>
+                <p className="sub">Lecturas que salen solas de los indicadores.</p>
+                <ol className="ix-att">
+                  {rep.lecturas.length ? rep.lecturas.map(l => <li key={l.t}><span className="t">{l.t}</span><span className={`v ${l.tono}`}>{l.v}</span><span className="w">{l.w}</span></li>) : <li><span className="w">Todavía no hay datos suficientes este mes.</span></li>}
+                </ol>
+              </div>
+            </div>
+            <h3 className="ix-cap" style={{ marginTop: 22 }}>Temas clave del mes</h3>
+            <p className="sub">Los escribe Dirección en su captura y pasan tal cual a la presentación.</p>
+            <TemasVista texto={crudo.captura?.['temas:mes']?.texto} />
+          </Seccion>
 
-          <p className="dsp-nota">
-            Automático = sale de BEApp (estimaciones Enviadas, Proyecciones, horas de Toggl y Track, presupuesto H-H del RC-OP-43, Aditivas, Directorio y Checador), con las mismas reglas que Desempeño.
-            Índice de desempeño = Σ(avance × H-H presupuestadas) ÷ Σ(H-H reales) de los proyectos activos con presupuesto. Captura = lo que todavía no vive en la app; se guarda por mes.
-            Pica un indicador con ▸ para ver su desglose.
-          </p>
+          <Seccion id="ix-atencion" etiqueta="Requiere atención" titulo={rep.rojos.length ? `${rep.rojos.length} indicadores en rojo, cada uno con dueño y causa` : 'Ningún indicador en rojo este mes'} texto="Solo lo que está fuera de meta. La causa la escribe cada responsable en su captura.">
+            <ol className="ix-att">
+              {rep.rojos.map(({ i, sec }) => (
+                <li key={i.id}>
+                  <span className="t">{i.nombre}<br /><span className="sub">{sec.corto} · meta {metaTxt(i)} · {mesCorto(rep.ant).toLowerCase()} {formato(i, i.anterior)}</span></span>
+                  <span className="v mal">{valorTxt(i)}</span>
+                  <span className="w"><b>{sec.responsable}:</b> {i.comentario || 'Sin causa capturada todavía.'}{i.fechaLimite ? ` Fecha límite ${i.fechaLimite}.` : ''}</span>
+                </li>
+              ))}
+            </ol>
+          </Seccion>
+
+          <Seccion id="ix-ciclo" etiqueta="El ciclo del negocio" titulo="Del pipeline al resultado: dónde se pierde el mes" texto="Cada capítulo es un tramo del ciclo. Cerrado muestra su cifra; abierto, las áreas que lo alimentan.">
+            <div className="ix-cycle">
+              {rep.etapas.map((e, k) => <div key={e.k} className="ix-stg"><div className="sub">Paso {k + 1}</div><div className="ix-stg-n">{e.n}</div><Barra c={e.cuenta} /></div>)}
+            </div>
+            <p className="sub" style={{ margin: '6px 0 12px' }}>El resultado del mes regresa al paso 1 como meta de venta del siguiente.</p>
+            <div className="ix-tools"><button className="btn btn-outline btn-sm" onClick={() => abrirTodo('#ix-caps', true)}>Abrir todo</button><button className="btn btn-outline btn-sm" onClick={() => abrirTodo('#ix-caps', false)}>Cerrar todo</button></div>
+            <div id="ix-caps">
+              {rep.capitulos.map(c => (
+                <details key={c.n} className="ix-det ix-ch">
+                  <summary>
+                    <span><span className="ix-cn">{c.n}</span><span className="ix-cs">{c.resumen}</span></span>
+                    <span className={`ix-ck-n ${c.key?.tono || ''}`}>{c.key ? valorTxt(c.key) : '—'}<small>{c.key?.nombre?.split('(')[0] || ''}</small></span>
+                  </summary>
+                  <div className="ix-body">
+                    {rep.secciones.filter(s => c.lista.some(i => i.seccion === s.id)).map(s => {
+                      const l = c.lista.filter(i => i.seccion === s.id)
+                      return <details key={s.id} className="ix-sub"><summary><span>{s.corto} · {s.responsable}</span><Pills c={cuentaRapida(l)} /></summary><TablaIndicadores lista={l} rep={rep} /></details>
+                    })}
+                  </div>
+                </details>
+              ))}
+            </div>
+          </Seccion>
+
+          <Seccion id="ix-areas" etiqueta="Indicadores por área" titulo={`${rep.todos.length} indicadores del mes, cada área en su carpeta`} texto="Dentro de cada área, agrupados por tema. Consultoría, Commissioning y Modelación incluyen el top 10 de proyectos por índice.">
+            <div className="ix-tools"><button className="btn btn-outline btn-sm" onClick={() => abrirTodo('#ix-lista', true)}>Abrir todo</button><button className="btn btn-outline btn-sm" onClick={() => abrirTodo('#ix-lista', false)}>Cerrar todo</button></div>
+            <div id="ix-lista">
+              {rep.secciones.map(s => {
+                const l = s.indicadores.filter(i => !i.esMeta)
+                return (
+                  <details key={s.id} className="ix-det">
+                    <summary><span><b>{s.nombre}</b> <span className="sub">· {l.length} indicadores, {l.filter(i => i.fuente === 'auto').length} automáticos · {s.responsable}</span></span><Pills c={cuentaRapida(l)} /></summary>
+                    <div className="ix-body">
+                      <Grupos sec={s} rep={rep} />
+                      <Top10 filas={rep.top[s.id]} meses={rep.meses} />
+                      {s.comentario?.texto && <div className="ix-temas-area"><b>Temas clave del área</b><p>{s.comentario.texto}</p></div>}
+                    </div>
+                  </details>
+                )
+              })}
+            </div>
+          </Seccion>
+
+          <Seccion id="ix-captura" etiqueta="Mi captura" titulo="Cada responsable llena lo suyo, lo palomea y lo envía" texto="Como una estimación: mientras falte algo queda en borrador; al palomear todo se envía y se bloquea. Cuando las nueve áreas envían, se libera la presentación.">
+            <div className="ix-avance">
+              <b>{enviadas} de {SECCIONES_IND.length} áreas enviaron su captura de {textoMes(mes)}</b>
+              <div className="ix-track">{SECCIONES_IND.map(s => <span key={s.id} className={envios[s.id]?.estado === 'enviada' ? 'on' : ''} title={`${s.nombre}: ${envios[s.id]?.estado || 'borrador'}`} />)}</div>
+              {enviadas < SECCIONES_IND.length && <span className="sub">Faltan: {SECCIONES_IND.filter(s => envios[s.id]?.estado !== 'enviada').map(s => s.responsable).join(', ')}</span>}
+            </div>
+            <PanelCaptura rep={rep} crudo={crudo} mes={mes} email={profile?.email} esDG={esDG} setCaptura={setCaptura} setEnvios={setEnvios} />
+          </Seccion>
+
+          <Seccion id="ix-presentacion" etiqueta="Presentación" titulo={enviadas === SECCIONES_IND.length ? 'La presentación está lista para imprimir' : `La presentación se libera cuando las ${SECCIONES_IND.length} áreas envían (van ${enviadas})`} texto="Mismo formato que la de noviembre: portada, temas clave, resumen, y por cada área su separador, sus temas clave, el top 10 y la tabla de indicadores contra el mes anterior. Se imprime a PDF tamaño carta horizontal, una lámina por página.">
+            <div className="ix-tools" style={{ justifyContent: 'flex-start' }}>
+              <button className="btn btn-primary" onClick={() => navigate(`/indicadores/presentacion?mes=${mes}`)}>{enviadas === SECCIONES_IND.length ? 'Abrir e imprimir' : 'Ver borrador'}</button>
+            </div>
+          </Seccion>
         </>
       )}
     </div>
