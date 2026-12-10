@@ -5,6 +5,7 @@ import { puedeVerDesempeno, cargarDesempeno, calcularDesempeno, AREAS } from '..
 import { COLOR_AREA, textoMes, textoMesCorto, mesIso, nombreCorto, responsables } from '../lib/proyecciones'
 import { useAuth } from '../hooks/useAuth'
 import { num } from '../lib/track'
+import { analisisRC, rcPersona } from '../lib/rcop43'
 import { DatosDesempeno, RecargaDesempeno, VeDinero, ProyectoDetalle, DesgloseConceptos } from '../components/DesempenoProyecto'
 
 const REFRESCO_MS = 5 * 60 * 1000
@@ -456,7 +457,36 @@ function RepartoHorasLana({ r, g, tpSel, setTpSel, onAbrir }) {
 }
 const esInterno = tp => /^0\d\d/.test(tp?.nombre || '')
 
-function VistaIndividual({ r, clave, onAbrir }) {
+/** Avance contra horas (RC-OP-43) de una persona: su índice del mes, sus proyectos y, si es líder, los suyos. */
+function AvanceContraHoras({ r, datos, g }) {
+  const rc = useMemo(() => { try { return datos ? analisisRC(datos, r) : null } catch (e) { console.error(e); return null } }, [datos, r])
+  if (!rc || !g) return null
+  const x = rcPersona(rc, r, datos, g)
+  if (!x.proyectos.length && !x.lider.length) return <p className="dsp-vacio">No tiene horas este mes en proyectos con presupuesto H-H de su área.</p>
+  return (
+    <>
+      <div className="summary-grid dsp-kpis">
+        <Kpi etiqueta="Su índice del mes" valor={pct(x.indiceMes)} sub="horas ganadas ÷ sus horas" tono={r.mes === mesIso(new Date()) ? '' : semaforo(x.indiceMes, 95, 85)} ayuda="Avance que se estimó en el mes × presupuesto H-H × su parte de las horas del área en cada proyecto, entre sus horas en esos proyectos. Igual que la desviación del RC-OP-43, pero por persona." />
+        <Kpi etiqueta="Horas por punto de avance" valor={x.hpp != null ? hrs(x.hpp, 1) : '—'} sub="sus horas ÷ puntos de avance que le tocan" ayuda="Cuántas horas suyas costó cada 1% de avance este mes." />
+        <Kpi etiqueta="Horas en proyectos sanos" valor={pct(x.pctBien)} sub="proyectos con índice ≥ 95%" tono={semaforo(x.pctBien, 70, 40)} ayuda="Qué parte de sus horas del mes fue a proyectos que van dentro de presupuesto; lo demás, a proyectos ya pasados." />
+        {x.lider.length > 0 && <Kpi etiqueta="Índice de sus proyectos" valor={pct(x.indiceLider)} sub={`${x.liderBajo} de ${x.lider.length} abajo de 95%`} tono={semaforo(x.indiceLider, 95, 85)} ayuda="Desviación ponderada (todas las áreas) de los proyectos que lidera." />}
+        {x.lider.length > 0 && <Kpi etiqueta="Horas de más en sus proyectos" valor={hrs(x.horasDeMas)} sub="horas reales − horas ganadas" tono={x.horasDeMas > 0.5 ? 'mal' : 'ok'} ayuda="En los proyectos que lidera, cuántas horas se han gastado arriba de lo que justifica su avance." />}
+      </div>
+      {x.proyectos.length > 0 && (
+        <div className="dsp-tabla-wrap">
+          <table className="dsp-tabla">
+            <thead><tr><Th>Proyecto</Th><Th n ayuda="Sus horas del mes en el proyecto">Sus horas</Th><Th n ayuda="Su parte de las horas del área en el proyecto este mes">% del área</Th><Th n ayuda="Horas usadas ÷ presupuesto H-H del área">Horas usadas</Th><Th n ayuda="Lo estimado ÷ lo contratado del área">Avance</Th><Th n ayuda="Desviación del área en el proyecto (≥ 95% va bien)">Índice</Th></tr></thead>
+            <tbody>{x.proyectos.map(p => (
+              <tr key={p.f.clave}><td>{p.f.titulo}</td><td className="n">{hrs(p.h, 1)}</td><td className="n">{pct(p.parte * 100)}</td><td className="n">{pct(p.f.pctHoras)}</td><td className="n">{pct(p.f.pctAvance)}</td><td className={`n ${semaforo(p.f.desviacion * 100, 95, 85)}`}>{pct(p.f.desviacion * 100)}</td></tr>
+            ))}</tbody>
+          </table>
+        </div>
+      )}
+    </>
+  )
+}
+
+function VistaIndividual({ r, datos, clave, onAbrir }) {
   const [tpSel, setTpSel] = useState(null)
   useEffect(() => { setTpSel(null) }, [clave])
   const g = r.personas.find(x => x.clave === clave)
@@ -484,6 +514,7 @@ function VistaIndividual({ r, clave, onAbrir }) {
       <Seccion titulo="Dónde se fueron las horas" sub="sus horas contra lo que cobra cada proyecto · pícale a uno para ver actividad por actividad">
         <RepartoHorasLana r={r} g={g} tpSel={tpSel} setTpSel={setTpSel} onAbrir={onAbrir} />
       </Seccion>
+      <Seccion titulo="Avance contra horas (RC-OP-43)" sub={`${textoMes(r.mes)} · su parte del avance contra sus horas`}><AvanceContraHoras r={r} datos={datos} g={g} /></Seccion>
       <Seccion titulo="Proyectos que lidera"><TablaProyectos filas={lider} onAbrir={onAbrir} /></Seccion>
       <Seccion titulo="Atrasos en sus proyectos"><TablaAtrasos atrasos={atrasos} onAbrir={onAbrir} /></Seccion>
     </>
@@ -617,7 +648,7 @@ export default function Desempeno() {
       <DatosDesempeno.Provider value={datos}>
       {!r ? <div className="spinner" /> : (
         vista === 'area' ? <VistaArea r={r} area={area} onAbrir={onAbrir} onPersona={onPersona} />
-          : vista === 'individual' ? <VistaIndividual r={r} clave={clave} onAbrir={onAbrir} />
+          : vista === 'individual' ? <VistaIndividual r={r} datos={filtrados} clave={clave} onAbrir={onAbrir} />
             : <VistaGeneral r={r} onAbrir={onAbrir} onPersona={onPersona} />
       )}
       </DatosDesempeno.Provider>

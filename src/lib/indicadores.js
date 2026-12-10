@@ -11,6 +11,7 @@ import { filasCobranza, resumenCobranza } from './cobranza'
 import { cargarComercial, resumenComercial } from './comercial'
 import { egresosTotales } from './finanzas'
 import { negocio, historico } from './negocio'
+import { analisisRC, indice } from './rcop43'
 
 const lower = s => String(s || '').toLowerCase().trim()
 
@@ -192,7 +193,7 @@ const enRango = (f, desde, hasta) => !!f && String(f).slice(0, 7) >= desde && St
 const montoAditiva = a => (a.aditiva_alcances || []).reduce((s, x) => s + (+x.monto || 0), 0)
 
 /** Índice RC-OP-43 por clave de proyecto y área (lo mismo que el desglose de Desempeño, sin cambiarlo). */
-function indicesPorClave(datos) {
+export function indicesPorClave(datos) {
   const { projects, tps, presupuesto = [] } = datos
   const claves = [...new Set(presupuesto.map(x => x.codigo))]
   const filas = []
@@ -213,7 +214,7 @@ function indicesPorClave(datos) {
 }
 
 /** Índice global = horas ganadas ÷ horas reales = Σ(avance × H-H presupuesto) ÷ Σ(H-H reales). */
-function indiceGlobal(filas) {
+export function indiceGlobal(filas) {
   const ganado = filas.reduce((s, f) => s + (f.avance || 0) * f.presupuestoHH, 0)
   const real = filas.reduce((s, f) => s + f.hh, 0)
   return real > 0 ? ganado / real * 100 : null
@@ -277,6 +278,7 @@ export function calcularIndicadores({ mes, datos, aditivas, ausencias: ausencias
 
   // RC-OP-43 por proyecto y área
   const rc = indicesPorClave(datos)
+  const rcx = analisisRC(datos, r)
 
   // Aditivas del año (gestiones que salieron del borrador)
   const delAño = aditivas.filter(a => a.status !== 'Borrador' && enRango(a.fecha || a.created_at, año + '-01', mes))
@@ -371,6 +373,45 @@ export function calcularIndicadores({ mes, datos, aditivas, ausencias: ausencias
         }),
       )
     }
+    // Avance contra horas (RC-OP-43)
+    const fx = rcx.filas.filter(f => f.area === sec.area)
+    if (fx.length) {
+      const h0 = n => Math.round(n)
+      const pasaran = fx.filter(f => f.sobre != null && f.sobre > 0.5)
+      const brecha = fx.filter(f => f.pctHoras != null && f.pctHoras - f.pctAvance > 10)
+      const conMes = fx.filter(f => f.horasMesArea > 0)
+      const sinAvance = fx.filter(f => f.horasMesArea > 0.5 && f.avanceMes <= 0)
+      const sinHoras = fx.filter(f => f.avanceMes > 0 && f.horasMesArea <= 0)
+      const tarde = fx.filter(f => f.fechaContrato && f.fechaProbable && f.fechaProbable > f.fechaContrato)
+      const horasM = conMes.reduce((t, f) => t + f.horasMesArea, 0), ganM = conMes.reduce((t, f) => t + f.ganadasMes, 0)
+      const fp = f => f.titulo
+      lista.push(
+        auto(`${pre}-eac`, '', 'Horas de más al terminar, al ritmo actual (horas reales ÷ avance − presupuesto)', pasaran.reduce((t, f) => t + f.sobre, 0), {
+          tipo: 'horas', sentido: 'menor', meta: 0, acumulado: true, nota: `${pasaran.length} de ${fx.length} proyectos se pasarían del presupuesto H-H`,
+          detalle: { tipo: 'tabla', columnas: ['Proyecto', 'Presupuesto', 'Horas reales', 'Avance', 'Horas al terminar', 'De más'], filas: [...pasaran].sort((a, b) => b.sobre - a.sobre).map(f => [fp(f), { horas: f.presupuestoHH }, { horas: f.hh }, { pct: f.pctAvance }, { horas: h0(f.eac) }, { horas: h0(f.sobre) }]) },
+        }),
+        auto(`${pre}-brecha`, '', 'Proyectos que llevan más % de horas que % de avance (más de 10 puntos)', brecha.length, {
+          tipo: 'num', sentido: 'menor', meta: 0, unidad: 'proyectos', acumulado: true,
+          detalle: brecha.length ? { tipo: 'tabla', columnas: ['Proyecto', '% de horas usadas', '% de avance', 'Diferencia (puntos)'], filas: [...brecha].sort((a, b) => (b.pctHoras - b.pctAvance) - (a.pctHoras - a.pctAvance)).map(f => [fp(f), { pct: f.pctHoras }, { pct: f.pctAvance }, { num: Math.round(f.pctHoras - f.pctAvance) }]) } : null,
+        }),
+        auto(`${pre}-idxmes`, '', 'Índice del mes (horas ganadas en el mes ÷ horas del mes)', horasM > 0 ? ganM / horasM * 100 : null, {
+          meta: 95, nota: `${num1(horasM)} h en el mes · horas por punto de avance, mes contra acumulado, en el desglose`,
+          detalle: { tipo: 'tabla', columnas: ['Proyecto', 'Horas del mes', 'Avance del mes', 'Horas por punto (mes)', 'Horas por punto (acumulado)'], filas: [...conMes].sort((a, b) => b.horasMesArea - a.horasMesArea).map(f => [fp(f), { horas: f.horasMesArea }, { pct: f.avanceMes * 100 }, f.hppMes != null ? { horas: f.hppMes } : '—', f.hppHist != null ? { horas: f.hppHist } : '—']) },
+        }),
+        auto(`${pre}-sinavance`, '', 'Proyectos con horas en el mes y sin avance estimado', sinAvance.length, {
+          tipo: 'num', sentido: 'menor', meta: 0, unidad: 'proyectos', nota: 'O no se actualizó el avance o se trabajó sin producir entregables',
+          detalle: sinAvance.length ? { tipo: 'tabla', columnas: ['Proyecto', 'Horas del mes', 'Avance acumulado'], filas: sinAvance.map(f => [fp(f), { horas: f.horasMesArea }, { pct: f.pctAvance }]) } : null,
+        }),
+        auto(`${pre}-sinhoras`, '', 'Proyectos con avance estimado en el mes y sin horas registradas', sinHoras.length, {
+          tipo: 'num', sentido: 'menor', meta: 0, unidad: 'proyectos', nota: 'Falta registrar horas en Track',
+          detalle: sinHoras.length ? { tipo: 'tabla', columnas: ['Proyecto', 'Avance del mes'], filas: sinHoras.map(f => [fp(f), { pct: f.avanceMes * 100 }]) } : null,
+        }),
+        auto(`${pre}-cierre`, '', 'Proyectos que al ritmo de los últimos 3 meses terminan después de su fecha de contrato', tarde.length, {
+          tipo: 'num', sentido: 'menor', meta: 0, unidad: 'proyectos', acumulado: true,
+          detalle: { tipo: 'tabla', columnas: ['Proyecto', 'Avance', 'Avance por mes', 'Fecha probable', 'Fecha de contrato'], filas: fx.filter(f => f.pctAvance < 99.5).sort((a, b) => String(a.fechaProbable || '9999').localeCompare(String(b.fechaProbable || '9999'))).map(f => [fp(f), { pct: f.pctAvance }, { pct: f.ritmo * 100 }, f.fechaProbable || 'sin avance reciente', f.fechaContrato || '—']) },
+        }),
+      )
+    }
     return lista
   }
 
@@ -401,6 +442,26 @@ export function calcularIndicadores({ mes, datos, aditivas, ausencias: ausencias
         auto('neg-estimado', 'Estimado', 'Estimado del mes (toda la empresa)', mxn(r.totales.cobrado), { tipo: 'dinero', sentido: null, meta: null, serie: neg.series.estimado, nota: `Proyectado ${fmt(mxn(r.totales.proyectado))}` }),
       ]
       lista[0].unidad = 'meses'; lista[0].acumulado = true; lista[2].acumulado = true
+      if (rcx.filas.length) {
+        const claves = [...new Set(rcx.filas.map(f => f.clave))]
+        const glob = claves.map(c => { const fs = rcx.filas.filter(f => f.clave === c); return { c, titulo: fs[0].titulo, fs, g: indice(fs) } })
+        const tipos = [...new Set(rcx.filas.map(f => f.tipo))].map(t => { const fs = rcx.filas.filter(f => f.tipo === t); return { t, n: new Set(fs.map(f => f.clave)).size, g: indice(fs), h: fs.reduce((s, f) => s + f.hh, 0) } }).sort((a, b) => (a.g ?? 0) - (b.g ?? 0))
+        const deArea = (fs, a) => { const f = fs.filter(x => x.area === a); return f.length ? { pct: indice(f) } : '—' }
+        const sobre = rcx.filas.filter(f => f.sobre > 0.5)
+        lista.push(
+          auto('neg-desvglobal', 'RC-OP-43', 'Desviación global (horas ganadas ÷ horas reales, ponderada por presupuesto H-H)', indice(rcx.filas), {
+            meta: 95, acumulado: true, nota: `${claves.length} proyectos con presupuesto H-H`,
+            detalle: { tipo: 'tabla', columnas: ['Proyecto', 'CV', 'CX', 'ME', 'Global'], filas: glob.sort((a, b) => (a.g ?? 0) - (b.g ?? 0)).map(x => [x.titulo, deArea(x.fs, 'Consultoría'), deArea(x.fs, 'Commissioning'), deArea(x.fs, 'Modelación'), { pct: x.g }]) },
+          }),
+          auto('neg-tipos', 'RC-OP-43', 'Tipos de proyecto con desviación menor a 95% (NC, CI, CS, EB…)', tipos.filter(x => x.g != null && x.g < 95).length, {
+            tipo: 'num', sentido: 'menor', meta: 0, unidad: 'tipos', acumulado: true, nota: 'El tipo sale del nombre del proyecto (CL.NC, CL.CI, GB.EB…)',
+            detalle: { tipo: 'tabla', columnas: ['Tipo', 'Proyectos', 'Horas reales', 'Desviación'], filas: tipos.map(x => [x.t, { num: x.n }, { horas: x.h }, { pct: x.g }]) },
+          }),
+          auto('neg-eac', 'RC-OP-43', 'Horas de más al terminar, toda la empresa (al ritmo actual)', sobre.reduce((s, f) => s + f.sobre, 0), {
+            tipo: 'horas', sentido: 'menor', meta: 0, acumulado: true, nota: `${new Set(sobre.map(f => f.clave)).size} proyectos se pasarían del presupuesto H-H en al menos un área`,
+          }),
+        )
+      }
     } else if (sec.id === 'calidad') {
       lista = [auto('cal-a01', 'Calidad', 'Índice de desempeño del trabajo ejecutado — toda la empresa', indiceGlobal(rc), {
         nota: `${rc.length} combinaciones proyecto-área con presupuesto H-H`,
@@ -556,6 +617,8 @@ const REGLAS = [
   [/^(cv|cx|me)-(a02|estimado|contrato)$/, 'Dinero', 'estimar'],
   [/^(cv|cx|me)-(activos|pasados)$/, 'Proyectos y alcance', 'producir'],
   [/^(cv|cx|me)-atrasados$/, 'Proyectos y alcance', 'proyectar'],
+  [/^(cv|cx|me|neg)-(eac|brecha|idxmes|sinavance|sinhoras|desvglobal|tipos)$/, 'Avance contra horas (RC-OP-43)', 'producir'],
+  [/^(cv|cx|me)-cierre$/, 'Avance contra horas (RC-OP-43)', 'resultado'],
   [/^cv-a04$/, 'Proyectos y alcance', 'contratar'],
   [/^neg-(backlog)$/, 'Dinero', 'contratar'],
   [/^neg-(tarifa|ingreso-persona|estimado)$/, 'Dinero', 'estimar'],
