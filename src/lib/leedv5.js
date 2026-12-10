@@ -539,6 +539,10 @@ export const BIBLIOTECA = [
     ['LEED v5', 'Sistemas de calificación, guías y recursos de la versión 5', 'https://www.usgbc.org/leed/v5'],
     ['Recursos USGBC', 'Biblioteca de documentos, calculadoras y plantillas', 'https://www.usgbc.org/resources'],
     ['LEEDuser · IPp1 (NC v5)', 'Texto del prerrequisito y discusión de la comunidad', 'https://leeduser.buildinggreen.com/credit/NC-v5/IPp1'],
+    ['Plantilla oficial · Climate Resilience Assessment (IPp1)', 'BEApp la llena por proyecto con el botón "Formatos oficiales USGBC"', 'https://www.usgbc.org/resources/leed-v5-climate-resilience-assessment-template'],
+    ['Plantilla oficial · Human Impact Assessment (IPp2)', 'BEApp la llena por proyecto con el botón "Formatos oficiales USGBC"', 'https://www.usgbc.org/resources/leed-v5-human-impact-assessment-template'],
+    ['Calculadora oficial · Carbon Assessment (IPp3)', 'BEApp la llena con el factor FESEN como factor personalizado', 'https://www.usgbc.org/resources/leed-v5-carbon-assessment-calculator'],
+    ['Calculadoras oficiales de agua (WE)', 'Muebles y accesorios, agua exterior y agua de todo el proyecto', 'https://www.usgbc.org/resources/leed-v5-fixture-and-fittings-water-use-calculator'],
   ] },
   { grupo: 'Herramientas complementarias', items: [
     ['Green Badger Site Signal y Water Signal', 'Gratis; prellenan los formatos de planeación de LEED v5 para direcciones en EUA (no aplica a México)', 'https://getgreenbadger.com/resource/signals/'],
