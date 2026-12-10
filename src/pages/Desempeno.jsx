@@ -560,7 +560,7 @@ export default function Desempeno() {
     <div className="main dsp">
       <div className="page-header">
         <div>
-          <h1 className="page-title">Reporte de <span className="accent">desempeño</span></h1>
+          <h1 className="page-title">Indicadores <span className="accent">en vivo</span></h1>
           <div className="page-subtitle">
             {tituloVista} · {textoMes(mes)}{fProyecto || fLider ? ` · filtrado por ${[fLider, opciones.proyectos.find(p => String(p.id) === fProyecto)?.name].filter(Boolean).join(' · ')}` : ''}
             <span className="dsp-vivo no-print"><i className={cargando ? 'cargando' : ''} />{cargando ? 'Actualizando…' : actualizado ? `En vivo · actualizado ${actualizado.toLocaleTimeString('es-MX', { hour: '2-digit', minute: '2-digit' })}` : ''}</span>
