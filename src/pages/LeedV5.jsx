@@ -15,7 +15,7 @@ const NIV = [['', 'Auto'], [1, 'Bajo'], [2, 'Medio'], [3, 'Alto']]
 const ESA = [[1, 'Baja'], [2, 'Media'], [3, 'Alta']]
 
 const km = (a, b) => Math.hypot((a.lat - b.lat) * 111, (a.lon - b.lon) * 111 * Math.cos(a.lat * Math.PI / 180))
-const GEOV = 3 // versión del buscador; al subirla se reubican una vez los proyectos que nadie ubicó a mano
+const GEOV = 4 // versión del buscador; al subirla se reubican una vez los proyectos que nadie ubicó a mano
 const PREC = { exacta: 4, calle: 3, colonia: 2, municipio: 1 }
 const precisionDe = ev => ev?.revision?._precision || (ev?.revision?._ubicacionAprox ? 'municipio' : null)
 async function evaluarYGuardar(id, ev) {

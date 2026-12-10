@@ -52,7 +52,7 @@ const deOSM = x => ({
   lat: +x.lat, lon: +x.lon, nombre: x.display_name,
   municipio: x.address?.borough || x.address?.city_district || x.address?.city || x.address?.town || x.address?.municipality || x.address?.county || x.address?.village || '',
   estado: x.address?.state || '',
-  precision: x.address?.house_number ? 'exacta' : precisionOSM(x.addresstype || x.type),
+  precision: x.address?.house_number ? 'exacta' : x.category === 'highway' ? 'calle' : precisionOSM(x.addresstype || x.type),
 })
 /** Abreviaturas comunes en direcciones de México que OpenStreetMap no entiende. */
 export function normalizarDireccion(t) {
@@ -94,7 +94,7 @@ async function buscarPhoton(q) { // segundo buscador (también OpenStreetMap, ot
         lat: f.geometry.coordinates[1], lon: f.geometry.coordinates[0],
         nombre: [x.name, [x.street, x.housenumber].filter(Boolean).join(' '), x.district, x.city, x.state].filter(Boolean).join(', '),
         municipio: x.county || x.city || '', estado: x.state || '',
-        precision: x.housenumber || x.type === 'house' ? 'exacta' : x.type === 'street' ? 'calle' : ['district', 'locality'].includes(x.type) ? 'colonia' : 'municipio',
+        precision: x.housenumber || x.type === 'house' ? 'exacta' : x.type === 'street' || x.osm_key === 'highway' ? 'calle' : ['district', 'locality'].includes(x.type) ? 'colonia' : 'municipio',
       }
     })
   } catch { return [] }
