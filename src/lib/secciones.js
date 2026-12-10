@@ -10,7 +10,7 @@ export const GRUPOS = [
 export const SECCIONES = [
   { ruta: '/proyectos', nombre: 'Estimaciones', desc: 'Tus proyectos, borradores e historial', grupo: 'operacion', icono: 'M3 3h7v7H3zM14 3h7v7h-7zM3 14h7v7H3zM14 14h7v7h-7z', activa: p => p.startsWith('/proyectos') || p.startsWith('/projects') },
   { ruta: '/proyecciones', nombre: 'Proyecciones', desc: 'Lo que se piensa cobrar mes a mes', grupo: 'operacion', icono: 'M3 17l6-6 4 4 8-8M15 7h6v6', activa: p => p.startsWith('/proyecciones') },
-  { ruta: '/reporte-cx', nombre: 'Reporte Cx', desc: 'Reporte mensual y correo al líder', grupo: 'operacion', icono: 'M7 3h7l5 5v13H7zM14 3v5h5M10 13h6M10 17h4', activa: p => p.startsWith('/reporte-cx') },
+  { ruta: '/leed-v5', nombre: 'LEED v5', desc: 'Resiliencia, impacto humano y carbono por proyecto', grupo: 'operacion', icono: 'M12 21c-4-2-7-5.5-7-10V5l7-3 7 3v6c0 4.5-3 8-7 10zM9 12l2 2 4-4', activa: p => p.startsWith('/leed-v5') },
   { ruta: '/track', nombre: 'Track', desc: 'Registro de horas por concepto', grupo: 'tiempo', icono: 'M3 12h4l3-8 4 16 3-8h4', activa: p => p.startsWith('/track') },
   { ruta: '/dashboard', nombre: 'Dashboard', desc: 'Avance y cobro de los proyectos', grupo: 'gestion', icono: 'M4 20V10M10 20V4M16 20v-7M22 20H2', activa: p => p.startsWith('/dashboard') },
   { ruta: '/indicadores', nombre: 'Indicadores', desc: 'Indicadores del mes e individuales', grupo: 'gestion', icono: 'M12 3a9 9 0 1 1 0 18a9 9 0 1 1 0-18zM12 12l5-3', activa: p => ['/desempeno', '/indicadores', '/cobranza', '/comercial', '/finanzas'].some(r => p.startsWith(r)), soloDesempeno: true },
