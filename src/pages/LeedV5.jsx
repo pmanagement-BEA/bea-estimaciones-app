@@ -246,6 +246,7 @@ export default function LeedV5() {
   const necesita = p => {
     const ev = evs[p.id]
     if (!(ev?.lat != null || p.location?.trim())) return false
+    if (ev?.lat != null && fueraDeMexico(p.location)) return true // quedó mal ubicado en México: se limpia
     if (!ev?.revision?._manual && ev?.revision?._geoV !== GEOV && p.location?.trim()) return true
     if (ev?.lat == null && ev?.revision?._geoV === GEOV) return false // ya se intentó con este buscador y no se pudo ubicar
     return !ev?.evaluado_at || ev.automatico?.clima?.elevacionCelda === undefined || ev.automatico?.clima?.agua === undefined
@@ -259,11 +260,11 @@ export default function LeedV5() {
       try {
         let ev = evs[p.id]
         const yaUbicado = ev?.lat != null
-        if (!yaUbicado || (!ev.revision?._manual && ev.revision?._geoV !== GEOV && p.location?.trim())) {
+        if (!yaUbicado || (yaUbicado && fueraDeMexico(p.location)) || (!ev.revision?._manual && ev.revision?._geoV !== GEOV && p.location?.trim())) {
           const [o] = p.location?.trim() ? await ubicar(p.location) : []
           if (!o) {
             // sin ubicar (o fuera de México): se quita lo que hubiera quedado mal ubicado
-            if (yaUbicado) actualizar(await guardarEvaluacion(p.id, { lat: null, lon: null, municipio: null, estado: null, automatico: null, evaluado_at: null, revision: { ...(ev.revision || {}), _geoV: GEOV } }))
+            if (yaUbicado) actualizar(await guardarEvaluacion(p.id, { lat: null, lon: null, municipio: '', estado: '', automatico: {}, evaluado_at: null, revision: { ...(ev.revision || {}), _geoV: GEOV } }))
             sinUbicar++; continue
           }
           if (yaUbicado && km(o, ev) > 1) mejorados++
