@@ -32,24 +32,26 @@ function Barras({ serie, campo, formato }) {
   )
 }
 
-function Persona({ p, equipo, veCostos, mes }) {
+function Persona({ p, equipo, veCostos, mes, vista = 'general' }) {
+  const ver = (...v) => vista === 'general' || v.includes(vista)
   const navigate = useNavigate()
   const onAbrir = x => navigate(`/projects/${x.id}/history`)
   const [tpSel, setTpSel] = useState(null)
   const [liderSel, setLiderSel] = useState(null)
   const a = p.actual
   const kpis = [
-    ['Horas del mes', h(a.horas), `equipo: ${h(equipo.horas)} en promedio`],
-    ['Utilización', pct(a.utilizacion), `horas ÷ ${h(a.cap)} de capacidad`, tonoUtil(a.utilizacion)],
-    ['Horas directas', pct(a.horas > 0 ? a.directas / a.horas * 100 : null), `${h(a.directas)} a proyectos · ${h(a.indirectas)} indirectas`],
-    ['Generado en el mes', fmt(a.generado), `su parte de lo estimado · equipo ${fmt(equipo.generado)}`],
-    ['Generado por hora', a.porHora != null ? fmt(a.porHora) : '—', `equipo ${equipo.porHora != null ? fmt(equipo.porHora) : '—'}`],
+    ['Horas del mes', h(a.horas), `equipo: ${h(equipo.horas)} en promedio`, '', ['horas', 'utilizacion']],
+    ['Utilización', pct(a.utilizacion), `horas ÷ ${h(a.cap)} de capacidad · equipo ${pct(equipo.utilizacion)}`, tonoUtil(a.utilizacion), ['utilizacion']],
+    ['Horas directas', pct(a.horas > 0 ? a.directas / a.horas * 100 : null), `${h(a.directas)} a proyectos · ${h(a.indirectas)} indirectas`, '', ['horas', 'utilizacion']],
+    ['Generado en el mes', fmt(a.generado), `su parte de lo estimado de su área · equipo ${fmt(equipo.generado)}`, '', ['generado']],
+    ['Generado por hora', a.porHora != null ? fmt(a.porHora) : '—', `equipo ${equipo.porHora != null ? fmt(equipo.porHora) : '—'}`, '', ['generado']],
     ...(veCostos ? [
-      ['Costo del mes', a.costo != null ? fmt(a.costo) : 'sin capturar', a.costoHora != null ? `${fmt(a.costoHora)} por hora` : 'captúralo en Finanzas'],
-      ['Margen', a.margen != null ? fmt(a.margen) : '—', 'generado − costo', a.margen == null ? '' : a.margen >= 0 ? 'ok' : 'mal'],
-      ['Múltiplo', a.multiplo != null ? `${num1(a.multiplo)}×` : '—', 'generado ÷ costo (sano ≥ 2.5×)', tonoMultiplo(a.multiplo)],
+      ['Costo del mes', a.costo != null ? fmt(a.costo) : 'sin capturar', a.costoHora != null ? `${fmt(a.costoHora)} por hora` : 'captúralo en Finanzas', '', ['generado']],
+      ['Margen', a.margen != null ? fmt(a.margen) : '—', 'generado − costo', a.margen == null ? '' : a.margen >= 0 ? 'ok' : 'mal', ['generado']],
+      ['Múltiplo', a.multiplo != null ? `${num1(a.multiplo)}×` : '—', 'generado ÷ costo (sano ≥ 2.5×)', tonoMultiplo(a.multiplo), ['generado']],
     ] : []),
-  ]
+  ].filter(k => ver(...k[4]))
+  const conGenerado = a.proyectos.filter(x => x.x && x.estimadoProyecto > 0)
   return (
     <div className="ix-body">
       <div className="ix-figs ii-figs">
@@ -57,38 +59,43 @@ function Persona({ p, equipo, veCostos, mes }) {
       </div>
 
       <details className="ix-sub" open>
-        <summary><span>Últimos 12 meses</span><span className="sub">horas y generado por mes</span></summary>
-        <div className="ii-dos">
-          <div><b className="ii-t">Horas</b><Barras serie={p.porMes} campo="horas" formato={h} /></div>
-          <div><b className="ii-t">Generado</b><Barras serie={p.porMes} campo="generado" formato={fmt} /></div>
+        <summary><span>Últimos 12 meses</span><span className="sub">{vista === 'generado' ? 'generado por mes' : vista === 'horas' ? 'horas por mes' : vista === 'utilizacion' ? 'utilización por mes' : 'horas y generado por mes'}</span></summary>
+        <div className={vista === 'general' ? 'ii-dos' : ''}>
+          {ver('horas') && <div><b className="ii-t">Horas</b><Barras serie={p.porMes} campo="horas" formato={h} /></div>}
+          {ver('generado') && <div><b className="ii-t">Generado</b><Barras serie={p.porMes} campo="generado" formato={fmt} /></div>}
+          {vista === 'utilizacion' && <div><b className="ii-t">Utilización</b><Barras serie={p.porMes} campo="utilizacion" formato={pct} /></div>}
         </div>
         <div className="dsp-tabla-wrap">
           <table className="dsp-tabla">
-            <thead><tr><th>Mes</th><th className="n">Horas</th><th className="n">Indirectas</th><th className="n">Utilización</th><th className="n">Generado</th><th className="n">$/h</th>{veCostos && <><th className="n">Costo</th><th className="n">Margen</th><th className="n">Múltiplo</th></>}</tr></thead>
+            <thead><tr><th>Mes</th>
+              {ver('horas', 'utilizacion') && <th className="n">Horas</th>}{ver('horas') && <th className="n">Indirectas</th>}{ver('utilizacion') && <th className="n">Utilización</th>}
+              {ver('generado') && <><th className="n">Generado</th><th className="n">$/h</th>{veCostos && <><th className="n">Costo</th><th className="n">Margen</th><th className="n">Múltiplo</th></>}</>}</tr></thead>
             <tbody>{[...p.porMes].reverse().filter(x => x.horas > 0 || x.generado > 0).map(x => (
-              <tr key={x.mes}><td>{textoMes(x.mes)}</td><td className="n">{h(x.horas)}</td><td className="n">{h(x.indirectas)}</td><td className="n">{pct(x.utilizacion)}</td><td className="n">{fmt(x.generado)}</td><td className="n">{x.porHora != null ? fmt(x.porHora) : '—'}</td>
-                {veCostos && <><td className="n">{x.costo != null ? fmt(x.costo) : '—'}</td><td className={`n ${x.margen == null ? '' : x.margen >= 0 ? 'ok' : 'mal'}`}>{x.margen != null ? fmt(x.margen) : '—'}</td><td className={`n ${tonoMultiplo(x.multiplo)}`}>{x.multiplo != null ? `${num1(x.multiplo)}×` : '—'}</td></>}</tr>
+              <tr key={x.mes}><td>{textoMes(x.mes)}</td>
+                {ver('horas', 'utilizacion') && <td className="n">{h(x.horas)}</td>}{ver('horas') && <td className="n">{h(x.indirectas)}</td>}{ver('utilizacion') && <td className={`n ${vista === 'utilizacion' ? tonoUtil(x.utilizacion) : ''}`}>{pct(x.utilizacion)}</td>}
+                {ver('generado') && <><td className="n">{fmt(x.generado)}</td><td className="n">{x.porHora != null ? fmt(x.porHora) : '—'}</td>
+                {veCostos && <><td className="n">{x.costo != null ? fmt(x.costo) : '—'}</td><td className={`n ${x.margen == null ? '' : x.margen >= 0 ? 'ok' : 'mal'}`}>{x.margen != null ? fmt(x.margen) : '—'}</td><td className={`n ${tonoMultiplo(x.multiplo)}`}>{x.multiplo != null ? `${num1(x.multiplo)}×` : '—'}</td></>}</>}</tr>
             ))}</tbody>
           </table>
         </div>
       </details>
 
-      <details className="ix-sub">
-        <summary><span>Horas por proyecto · {textoMes(mes)}</span><span className="sub">{a.proyectos.length} proyectos</span></summary>
+      {ver('horas', 'generado') && <details className="ix-sub" open={vista !== 'general'}>
+        <summary><span>{vista === 'generado' ? 'Generado por proyecto' : 'Horas por proyecto'} · {textoMes(mes)}</span><span className="sub">{(vista === 'generado' ? conGenerado : a.proyectos).length} proyectos</span></summary>
         <div className="dsp-tabla-wrap">
           <table className="dsp-tabla">
-            <thead><tr><th>Proyecto</th><th className="n">Horas</th><th className="n">% de sus horas</th><th className="n">% de las horas del proyecto</th><th className="n">Estimado del proyecto</th><th className="n">Su parte</th></tr></thead>
-            <tbody>{a.proyectos.map((x, k) => (
+            <thead><tr><th>Proyecto</th>{ver('horas') && <><th className="n">Horas</th><th className="n">% de sus horas</th></>}{ver('generado') && <><th className="n">% de las horas de su área en el proyecto</th><th className="n">Estimado de su área</th><th className="n">Su parte</th></>}</tr></thead>
+            <tbody>{(vista === 'generado' ? conGenerado : a.proyectos).map((x, k) => (
               <Fragment key={k}>
-              <tr><td>{x.tp ? <><span className="dsp-chev">{tpSel === x.tp.id ? '▾' : '▸'}</span><a className="dsp-link" role="button" tabIndex={0} title="Ver en qué conceptos puso sus horas" onClick={() => setTpSel(s => (s === x.tp.id ? null : x.tp.id))}>{x.nombre}</a></> : x.nombre}{x.indirecto && <span className="sub"> · indirecto</span>}</td><td className="n">{h(x.h)}</td><td className="n">{pct(a.horas > 0 ? x.h / a.horas * 100 : null)}</td><td className="n">{x.pctHorasProyecto != null ? pct(x.pctHorasProyecto) : '—'}</td><td className="n">{x.x ? fmt(x.estimadoProyecto) : '—'}</td><td className="n"><b>{x.x ? fmt(x.generado) : '—'}</b></td></tr>
-              {x.tp && tpSel === x.tp.id && <tr className="dsp-fila-detalle"><td colSpan={6}><DesgloseConceptos tpId={x.tp.id} email={p.email} meses={[mes]} onAbrir={onAbrir} onCerrar={() => setTpSel(null)} /></td></tr>}
+              <tr><td>{x.tp ? <><span className="dsp-chev">{tpSel === x.tp.id ? '▾' : '▸'}</span><a className="dsp-link" role="button" tabIndex={0} title="Ver en qué conceptos puso sus horas" onClick={() => setTpSel(s => (s === x.tp.id ? null : x.tp.id))}>{x.nombre}</a></> : x.nombre}{x.indirecto && <span className="sub"> · indirecto</span>}</td>{ver('horas') && <><td className="n">{h(x.h)}</td><td className="n">{pct(a.horas > 0 ? x.h / a.horas * 100 : null)}</td></>}{ver('generado') && <><td className="n">{x.pctHorasProyecto != null ? pct(x.pctHorasProyecto) : '—'}</td><td className="n">{x.x ? fmt(x.estimadoProyecto) : '—'}</td><td className="n"><b>{x.x ? fmt(x.generado) : '—'}</b></td></>}</tr>
+              {x.tp && tpSel === x.tp.id && <tr className="dsp-fila-detalle"><td colSpan={vista === 'general' ? 6 : vista === 'horas' ? 3 : 4}><DesgloseConceptos tpId={x.tp.id} email={p.email} meses={[mes]} onAbrir={onAbrir} onCerrar={() => setTpSel(null)} /></td></tr>}
               </Fragment>
             ))}</tbody>
           </table>
         </div>
-      </details>
+      </details>}
 
-      <details className="ix-sub">
+      {ver('horas') && <details className="ix-sub">
         <summary><span>Horas por actividad · {textoMes(mes)}</span><span className="sub">{p.actividades.length} actividades</span></summary>
         <div className="dsp-tabla-wrap">
           <table className="dsp-tabla">
@@ -97,9 +104,9 @@ function Persona({ p, equipo, veCostos, mes }) {
           </table>
         </div>
         {p.sinConcepto > 0 && <p className="sub">{p.sinConcepto} registros del mes sin concepto del contrato.</p>}
-      </details>
+      </details>}
 
-      {p.lider.length > 0 && (
+      {ver('generado') && p.lider.length > 0 && (
         <details className="ix-sub">
           <summary><span>Proyectos que lidera</span><span className="sub">{p.lider.length} proyectos · {p.atrasos.length} conceptos atrasados</span></summary>
           <div className="dsp-tabla-wrap">
@@ -116,7 +123,7 @@ function Persona({ p, equipo, veCostos, mes }) {
         </details>
       )}
 
-      {p.rc && (p.rc.proyectos.length > 0 || p.rc.lider.length > 0) && (
+      {ver('horas') && p.rc && (p.rc.proyectos.length > 0 || p.rc.lider.length > 0) && (
         <details className="ix-sub">
           <summary><span>Avance contra horas (RC-OP-43)</span><span className="sub">su parte del avance contra sus horas · {textoMes(mes)}</span></summary>
           <div className="ix-figs ii-figs">
@@ -151,7 +158,7 @@ export default function IndicadoresIndividuales() {
   const [error, setError] = useState('')
   const [area, setArea] = useState('')
   const [busca, setBusca] = useState('')
-  const [orden, setOrden] = useState('generado')
+  const [orden, setOrden] = useState('general')
   const cargar = useCallback((silencioso = false) => {
     if (!silencioso) setCrudo(null)
     return cargarIndividuales(mes).then(setCrudo).catch(e => setError(e.message || String(e)))
@@ -165,7 +172,7 @@ export default function IndicadoresIndividuales() {
   if (!permiso) return <div className="main"><div className="empty-state"><h3>Indicadores individuales</h3><p>Solo los ven coordinadores, área administrativa y Dirección.</p></div></div>
 
   const areas = res?.personas ? [...new Set(res.personas.map(p => p.area))].sort() : []
-  const ORDEN = { generado: p => -p.actual.generado, horas: p => -p.actual.horas, utilizacion: p => -(p.actual.utilizacion || 0), multiplo: p => -(p.actual.multiplo ?? -1), nombre: p => p.nombre }
+  const ORDEN = { general: p => -p.actual.generado, generado: p => -p.actual.generado, horas: p => -p.actual.horas, utilizacion: p => -(p.actual.utilizacion || 0) }
   const lista = (res?.personas || [])
     .filter(p => (!area || p.area === area) && (!busca || p.nombre.toLowerCase().includes(busca.toLowerCase())) && (p.actual.horas > 0 || p.activo))
     .sort((a, b) => { const fa = ORDEN[orden](a), fb = ORDEN[orden](b); return typeof fa === 'string' ? fa.localeCompare(fb) : fa - fb })
@@ -192,15 +199,15 @@ export default function IndicadoresIndividuales() {
           <div className="card ix-portada">
             <h2>{res.equipo.personas} personas operativas con horas en {textoMes(mes).split(' ')[0].toLowerCase()}</h2>
             <p>Promedio por persona: {h(res.equipo.horas)}, utilización {pct(res.equipo.utilizacion)}, generado {fmt(res.equipo.generado)} ({res.equipo.porHora != null ? fmt(res.equipo.porHora) : '—'} por hora).
-              {' '}<b>Generado</b> = la parte de lo estimado de cada proyecto en el mes que le toca a la persona según sus horas en ese proyecto.
+              {' '}<b>Generado</b> = lo estimado en el mes por el área de la persona en cada proyecto, repartido entre las horas de esa área en ese proyecto.
               {res.veCostos ? ' El costo sale de Finanzas; múltiplo = generado ÷ costo.' : ' Costo y margen solo los ven Dirección y Finanzas.'}</p>
           </div>
 
           <div className="ii-filtros">
             <input className="input" placeholder="Buscar persona" value={busca} onChange={e => setBusca(e.target.value)} aria-label="Buscar persona" />
             <select className="input" value={area} onChange={e => setArea(e.target.value)} aria-label="Área"><option value="">Todas las áreas</option>{areas.map(a => <option key={a}>{a}</option>)}</select>
-            <select className="input" value={orden} onChange={e => setOrden(e.target.value)} aria-label="Ordenar por">
-              <option value="generado">Más generado</option><option value="horas">Más horas</option><option value="utilizacion">Más utilización</option>{res.veCostos && <option value="multiplo">Mejor múltiplo</option>}<option value="nombre">Nombre</option>
+            <select className="input" value={orden} onChange={e => setOrden(e.target.value)} aria-label="Qué ver">
+              <option value="general">General</option><option value="generado">Más generado</option><option value="horas">Más horas</option><option value="utilizacion">Más utilización</option>
             </select>
           </div>
 
@@ -220,7 +227,7 @@ export default function IndicadoresIndividuales() {
                       {res.veCostos && <><span className="n sub">{a.costo != null ? fmt(a.costo) : '—'}</span><span className={`n ${tonoMultiplo(a.multiplo)}`}>{a.multiplo != null ? `${num1(a.multiplo)}×` : '—'}</span></>}
                     </span>
                   </summary>
-                  <Persona p={p} equipo={res.equipo} veCostos={res.veCostos} mes={mes} />
+                  <Persona p={p} equipo={res.equipo} veCostos={res.veCostos} mes={mes} vista={orden} />
                 </details>
               )
             })}

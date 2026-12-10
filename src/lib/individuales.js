@@ -32,13 +32,17 @@ export function calcularIndividuales({ mes, datos, costos, veCostos, actividades
   let rc = null
   try { rc = analisisRC(datos, r) } catch (e) { console.error(e) }
 
-  // Horas de todos por proyecto de la app y mes (para repartir lo estimado)
-  const horasProy = {}
-  for (const g of r.personas) for (const m of meses) for (const [tp, h] of Object.entries(g.meses[m]?.porProyecto || {})) {
-    const pid = tpPorId.get(String(tp))?.project_id
-    if (pid) ((horasProy[m] ||= {})[pid] = (horasProy[m]?.[pid] || 0) + h)
+  // Horas de cada área por proyecto de la app y mes: lo estimado de un área se reparte solo entre las horas de esa área
+  const horasArea = {}
+  for (const g of r.personas) {
+    if (!AREAS.includes(g.area)) continue
+    for (const m of meses) for (const [tp, h] of Object.entries(g.meses[m]?.porProyecto || {})) {
+      const pid = tpPorId.get(String(tp))?.project_id
+      if (pid) { const k = `${m}|${pid}|${g.area}`; horasArea[k] = (horasArea[k] || 0) + h }
+    }
   }
   const estimadoProyMes = (x, m) => Object.values(x.cobradoMeses[m] || {}).reduce((a, b) => a + b, 0)
+  const estimadoArea = (x, m, area) => x.cobradoMeses[m]?.[area] || 0
 
   // Actividades del mes por persona: Toggl (histórico por actividad) + Track
   const actsDe = {}
@@ -67,10 +71,12 @@ export function calcularIndividuales({ mes, datos, costos, veCostos, actividades
       for (const [tp, h] of Object.entries(mm.porProyecto || {})) {
         const t = tpPorId.get(String(tp))
         const x = t?.project_id && proyPorId.get(t.project_id)
-        const est = x && x.moneda === 'MXN' ? estimadoProyMes(x, m) : 0
-        const parte = x && horasProy[m]?.[x.p.id] > 0 ? est * h / horasProy[m][x.p.id] : 0
+        const deArea = AREAS.includes(g.area)
+        const est = x && x.moneda === 'MXN' && deArea ? estimadoArea(x, m, g.area) : 0
+        const hArea = x && deArea ? horasArea[`${m}|${x.p.id}|${g.area}`] || 0 : 0
+        const parte = hArea > 0 ? est * h / hArea : 0
         generado += parte
-        proyectos.push({ tp: t, x, nombre: x?.p.name || t?.nombre || 'Proyecto de Track', h, generado: parte, estimadoProyecto: est, pctHorasProyecto: x && horasProy[m]?.[x.p.id] > 0 ? h / horasProy[m][x.p.id] * 100 : null, indirecto: esIndirecto(t) })
+        proyectos.push({ tp: t, x, nombre: x?.p.name || t?.nombre || 'Proyecto de Track', h, generado: parte, estimadoProyecto: est, pctHorasProyecto: hArea > 0 ? h / hArea * 100 : null, indirecto: esIndirecto(t) })
       }
       const costo = veCostos ? costoDe(listaCostos, g.email, m) : null
       return {
