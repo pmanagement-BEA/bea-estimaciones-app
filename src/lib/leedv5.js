@@ -128,7 +128,13 @@ export async function ubicar(direccion) {
     const buscaMun = x => osm(`https://nominatim.openstreetmap.org/search?format=jsonv2&addressdetails=1&limit=5&countrycodes=mx&accept-language=es&featureType=settlement&q=${encodeURIComponent(x)}`).then(r => r.map(deOSM))
     let l = await buscaMun(q)
     if (!l.length && partes(q).length > 2) { q = partes(q).slice(-2).join(', '); l = await buscaMun(q) } // "Pocket Park, Ciénega de Flores, N.L." → el municipio
-    if (!l.length) l = (await buscarOSM(q)).filter(o => o.precision === 'municipio') // municipios que no son localidad (p. ej. Los Cabos)
+    if (!l.length) {
+      // municipios que no son localidad (Los Cabos) o lugares con nombre (Aeropuerto de Guadalajara, un parque industrial)
+      const g = await buscarOSM(normalizarDireccion(sede || direccion))
+      const mun = g.filter(o => o.precision === 'municipio')
+      if (mun.length && !g.some(o => PRECISION[o.precision] > 1)) l = mun
+      else return marca(g.map(o => ({ ...o, multisede: !!sede })))
+    }
     const primera = sinAcentos(partes(q)[0])
     l.sort((a, b) => (sinAcentos(b.nombre).startsWith(primera) ? 1 : 0) - (sinAcentos(a.nombre).startsWith(primera) ? 1 : 0))
     return marca(l.map(o => ({ ...o, precision: 'municipio', multisede: !!sede })))
