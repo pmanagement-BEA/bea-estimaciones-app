@@ -1,0 +1,242 @@
+// LEED v5 · herramientas complementarias: los prerrequisitos del Proceso Integrador de cada proyecto activo
+// (IPp1 resiliencia climática, IPp2 impacto humano, IPp3 carbono) prellenados con datos públicos para México,
+// más una biblioteca de recursos LEED v5. Retroactivo: se puede correr para todos los proyectos activos.
+import { useCallback, useEffect, useMemo, useState } from 'react'
+import { supabase } from '../lib/supabase'
+import { cargarExcelJS } from '../lib/cargarModulo'
+import {
+  ESCENARIOS, FESEN, IMPACTO, BIBLIOTECA, ubicar, evaluarPunto, filasPeligros, sugerirPrioritarios,
+  nivelTxt, carbono, cargarEvaluaciones, guardarEvaluacion, exportarExcel,
+} from '../lib/leedv5'
+
+const fmtT = n => (n == null || Number.isNaN(n) ? '—' : (+n).toLocaleString('es-MX', { maximumFractionDigits: 1 }))
+const espera = ms => new Promise(r => setTimeout(r, ms))
+const esLeed = p => /leed/i.test(p.service_type || '') || /-(CL|GB)\./i.test(p.name || '')
+const NIV = [['', 'Auto'], [1, 'Bajo'], [2, 'Medio'], [3, 'Alto']]
+const ESA = [[1, 'Baja'], [2, 'Media'], [3, 'Alta']]
+
+function Texto({ valor, onGuardar, area, ...props }) {
+  const [v, setV] = useState(valor ?? '')
+  useEffect(() => { setV(valor ?? '') }, [valor])
+  const C = area ? 'textarea' : 'input'
+  return <C className="input" value={v} onChange={e => setV(e.target.value)} onBlur={() => String(v) !== String(valor ?? '') && onGuardar(v)} {...props} />
+}
+
+function Proyecto({ p, ev, onCambio }) {
+  const [dir, setDir] = useState(ev?.direccion || p.location || '')
+  const [opciones, setOpciones] = useState(null)
+  const [estado, setEstado] = useState('')
+  const [error, setError] = useState('')
+  const guardar = async cambios => {
+    setError('')
+    try { onCambio(await guardarEvaluacion(p.id, cambios)) } catch (e) { setError('No se pudo guardar: ' + (e.message || e)) }
+  }
+  const buscar = async () => {
+    setError(''); setEstado('Buscando…')
+    try { const l = await ubicar(dir); setOpciones(l); if (!l.length) setError('No encontré esa dirección; prueba con calle, colonia y ciudad.') } catch (e) { setError(e.message) }
+    setEstado('')
+  }
+  const elegir = async o => { setOpciones(null); await guardar({ direccion: dir, lat: o.lat, lon: o.lon, municipio: o.municipio, estado: o.estado }) }
+  const correr = async () => {
+    if (ev?.lat == null) { setError('Primero ubica el proyecto.'); return }
+    setError(''); setEstado('Consultando NASA, Banco Mundial y USGS…')
+    try {
+      const auto = await evaluarPunto(+ev.lat, +ev.lon, ev.escenario || 'SSP2-4.5')
+      const revision = { ...(ev.revision || {}) }
+      const filas = filasPeligros(auto, revision)
+      if (!filas.some(f => f.prioritario)) for (const id of sugerirPrioritarios(filas)) revision[id] = { ...(revision[id] || {}), prioritario: true }
+      await guardar({ automatico: auto, revision, evaluado_at: new Date().toISOString() })
+    } catch (e) { setError('No se pudo evaluar: ' + (e.message || e)) }
+    setEstado('')
+  }
+  const filas = ev?.automatico?.clima ? filasPeligros(ev.automatico, ev.revision) : null
+  const setRev = (id, campo, valor) => guardar({ revision: { ...(ev.revision || {}), [id]: { ...(ev.revision?.[id] || {}), [campo]: valor } } })
+  const cb = carbono(ev?.carbono)
+  const setCb = (campo, valor) => guardar({ carbono: { ...(ev?.carbono || {}), [campo]: valor } })
+  const mapa = ev?.lat != null ? `https://www.google.com/maps?q=${ev.lat},${ev.lon}` : null
+
+  return (
+    <div className="ix-body lv">
+      {error && <div className="dsp-error">{error}</div>}
+      <div className="lv-ubica">
+        <label className="lv-lab" htmlFor={'dir-' + p.id}>Dirección del predio</label>
+        <div className="lv-fila">
+          <input id={'dir-' + p.id} className="input" value={dir} onChange={e => setDir(e.target.value)} placeholder="Calle, número, colonia, ciudad, estado" />
+          <button className="btn btn-outline" type="button" onClick={buscar} disabled={!dir.trim()}>Ubicar</button>
+          <select className="input" aria-label="Escenario de emisiones" value={ev?.escenario || 'SSP2-4.5'} onChange={e => guardar({ escenario: e.target.value })}>{Object.keys(ESCENARIOS).map(s => <option key={s}>{s}</option>)}</select>
+          <button className="btn btn-primary" type="button" onClick={correr} disabled={ev?.lat == null || !!estado}>{ev?.evaluado_at ? 'Volver a evaluar' : 'Evaluar'}</button>
+        </div>
+        {opciones && opciones.length > 0 && <ul className="lv-opciones">{opciones.map((o, k) => <li key={k}><button type="button" className="dsp-link" onClick={() => elegir(o)}>{o.nombre}</button></li>)}</ul>}
+        <p className="sub">{ev?.lat != null ? <>Ubicado en {ev.municipio || '—'}, {ev.estado || '—'} ({(+ev.lat).toFixed(4)}, {(+ev.lon).toFixed(4)}) · <a href={mapa} target="_blank" rel="noreferrer">ver en el mapa</a></> : 'Sin ubicar todavía.'}{estado && ` · ${estado}`}{ev?.evaluado_at && ` · evaluado ${new Date(ev.evaluado_at).toLocaleString('es-MX', { dateStyle: 'medium', timeStyle: 'short' })}`}</p>
+      </div>
+
+      <details className="ix-sub" open>
+        <summary><span>IPp1 · Evaluación de resiliencia climática</span><span className="sub">{filas ? `${filas.filter(f => f.prioritario).length} prioritarios · ${filas.filter(f => f.nivel == null).length} por revisar` : 'sin evaluar'}</span></summary>
+        {!filas ? <p className="sub">Ubica el proyecto y dale Evaluar: la app trae 30 años de clima del punto, la proyección 2040–2059 del escenario elegido y los sismos cercanos.</p> : (
+          <>
+            <p className="sub">Clima observado {ev.automatico.clima.periodo} (NASA POWER) · proyección 2040–2059 {ev.automatico.escenario} (Banco Mundial CMIP6, cambio a nivel país aplicado al sitio) · elevación {fmtT(ev.automatico.clima.elevacion)} m. LEED pide al menos 2 peligros prioritarios.</p>
+            <div className="dsp-tabla-wrap">
+              <table className="dsp-tabla lv-tabla">
+                <thead><tr><th>Peligro</th><th>Observado</th><th>Proyectado</th><th>Nivel</th><th>Exposición</th><th>Sensibilidad</th><th>Capacidad adaptativa</th><th>Riesgo</th><th>Prioritario</th><th>Notas</th></tr></thead>
+                <tbody>{filas.map(f => (
+                  <tr key={f.id} className={f.prioritario ? 'lv-prio' : ''}>
+                    <td><b>{f.nombre}</b>{f.revisar && <div className="sub lv-rev">Revisar: {f.revisar}</div>}</td>
+                    <td className="sub">{f.observado}</td>
+                    <td className="sub">{f.proyectado}</td>
+                    <td><select className="input lv-sel" value={ev.revision?.[f.id]?.nivel || ''} onChange={e => setRev(f.id, 'nivel', e.target.value ? +e.target.value : null)} aria-label={`Nivel de ${f.nombre}`}>
+                      {NIV.map(([v, t]) => <option key={t} value={v}>{v === '' ? `Auto: ${nivelTxt(f.nivelAuto)}` : t}</option>)}</select></td>
+                    {['exposicion', 'sensibilidad', 'capacidad'].map(c => (
+                      <td key={c}><select className="input lv-sel" value={f[c]} onChange={e => setRev(f.id, c, +e.target.value)} aria-label={`${c} de ${f.nombre}`}>{ESA.map(([v, t]) => <option key={v} value={v}>{t}</option>)}</select></td>
+                    ))}
+                    <td><span className={`lv-riesgo ${f.riesgoTxt === 'Alto' ? 'mal' : f.riesgoTxt === 'Medio' ? 'medio' : f.riesgoTxt === 'Bajo' ? 'ok' : ''}`}>{f.riesgoTxt}</span></td>
+                    <td className="c"><input type="checkbox" checked={f.prioritario} onChange={e => setRev(f.id, 'prioritario', e.target.checked)} aria-label={`Prioritario: ${f.nombre}`} /></td>
+                    <td><Texto valor={f.nota} onGuardar={v => setRev(f.id, 'nota', v)} placeholder="Estrategia o fuente" aria-label={`Notas de ${f.nombre}`} /></td>
+                  </tr>
+                ))}</tbody>
+              </table>
+            </div>
+            <p className="sub">Riesgo = nivel de peligro × vulnerabilidad (exposición + sensibilidad − capacidad adaptativa). Lo marcado "Por revisar" no tiene dato público automático: hay que confirmarlo con el Atlas Nacional de Riesgos.</p>
+          </>
+        )}
+      </details>
+
+      <details className="ix-sub">
+        <summary><span>IPp2 · Evaluación de impacto humano</span><span className="sub">{IMPACTO.filter(c => ev?.impacto?.[c.id]).length} de {IMPACTO.length} categorías con hallazgos</span></summary>
+        <p className="sub">Municipio: <b>{ev?.municipio || '—'}</b>, {ev?.estado || '—'}. Fuentes: <a href="https://www.inegi.org.mx/programas/ccpv/2020/" target="_blank" rel="noreferrer">Censo 2020</a> · <a href="https://www.inegi.org.mx/app/mapa/denue/" target="_blank" rel="noreferrer">DENUE</a> · <a href="https://www.gob.mx/conapo/documentos/indices-de-marginacion-2020-284372" target="_blank" rel="noreferrer">Marginación CONAPO</a> · <a href="https://atlasvulnerabilidad.inecc.gob.mx/" target="_blank" rel="noreferrer">Vulnerabilidad INECC</a>{mapa && <> · <a href={mapa} target="_blank" rel="noreferrer">entorno en el mapa</a></>}</p>
+        {IMPACTO.map(c => (
+          <div key={c.id} className="lv-imp">
+            <label className="lv-lab" htmlFor={`imp-${p.id}-${c.id}`}>{c.nombre}</label>
+            <Texto area id={`imp-${p.id}-${c.id}`} rows={3} valor={ev?.impacto?.[c.id]} placeholder={c.guia} onGuardar={v => guardar({ impacto: { ...(ev?.impacto || {}), [c.id]: v } })} />
+          </div>
+        ))}
+      </details>
+
+      <details className="ix-sub">
+        <summary><span>IPp3 · Evaluación de carbono</span><span className="sub">{cb.anual > 0 ? `${fmtT(cb.anual)} tCO2e/año operativas` : 'sin consumos'}</span></summary>
+        <p className="sub">La proyección oficial a 25 años la entrega USGBC con EAp1, EAp5 y MRp2; esto es un cálculo indicativo para planear. Factor de la red: <a href={FESEN.url} target="_blank" rel="noreferrer">{FESEN.valor} {FESEN.unidad}</a> ({FESEN.fuente}).</p>
+        <div className="lv-cb">
+          {[['kwh', 'Electricidad (kWh/año)'], ['gasM3', 'Gas natural (m³/año)'], ['refrigeranteKg', 'Carga de refrigerante (kg)'], ['gwp', 'GWP del refrigerante'], ['fugaPct', 'Fuga anual (%)']].map(([k, t]) => (
+            <label key={k} className="lv-cb-c"><span className="lv-lab">{t}</span><Texto valor={ev?.carbono?.[k]} inputMode="decimal" placeholder={k === 'fugaPct' ? '2' : '0'} onGuardar={v => setCb(k, v)} /></label>
+          ))}
+        </div>
+        <div className="ix-figs lv-figs">
+          {[['Electricidad', cb.elec], ['Combustión', cb.comb], ['Refrigerantes', cb.refr], ['Total por año', cb.anual], ['Total 25 años', cb.veinticinco]].map(([t, v]) => <div key={t} className="ix-fig"><div className="ix-fig-k">{t}</div><div className="ix-fig-n">{fmtT(v)}</div><div className="sub">tCO2e</div></div>)}
+        </div>
+      </details>
+
+      <div className="ix-tools" style={{ justifyContent: 'flex-start', marginTop: 10 }}>
+        <button className="btn btn-outline" type="button" disabled={!ev} onClick={() => exportarExcel(p, ev, cargarExcelJS).catch(e => setError(e.message))}>Exportar a Excel</button>
+      </div>
+    </div>
+  )
+}
+
+export default function LeedV5() {
+  const [tab, setTab] = useState('proyectos')
+  const [proyectos, setProyectos] = useState(null)
+  const [evs, setEvs] = useState({})
+  const [soloLeed, setSoloLeed] = useState(true)
+  const [busca, setBusca] = useState('')
+  const [lote, setLote] = useState('')
+  const [error, setError] = useState('')
+
+  const cargar = useCallback(async () => {
+    const [{ data, error: e }, ev] = await Promise.all([
+      supabase.from('projects').select('id, name, client, location, status, service_type').order('name'),
+      cargarEvaluaciones(),
+    ])
+    if (e) { setError(e.message); return }
+    setProyectos((data || []).filter(p => p.status === 'Activo'))
+    setEvs(ev)
+  }, [])
+  useEffect(() => { cargar() }, [cargar])
+
+  const lista = useMemo(() => (proyectos || []).filter(p => (!soloLeed || esLeed(p)) && (!busca || `${p.name} ${p.client} ${p.location}`.toLowerCase().includes(busca.toLowerCase()))), [proyectos, soloLeed, busca])
+  const actualizar = ev => setEvs(s => ({ ...s, [ev.project_id]: ev }))
+
+  // Retroactivo: ubica (con la ubicación capturada en el proyecto) y evalúa todos los que falten
+  const evaluarTodos = async () => {
+    const pendientes = lista.filter(p => !evs[p.id]?.evaluado_at && (evs[p.id]?.lat != null || p.location?.trim()))
+    let ok = 0, sinUbicar = 0
+    for (const [k, p] of pendientes.entries()) {
+      setLote(`Evaluando ${k + 1} de ${pendientes.length}: ${p.name}`)
+      try {
+        let ev = evs[p.id]
+        if (ev?.lat == null) {
+          await espera(1100) // regla de uso de OpenStreetMap: una consulta por segundo
+          const [o] = await ubicar(p.location)
+          if (!o) { sinUbicar++; continue }
+          ev = await guardarEvaluacion(p.id, { direccion: p.location, lat: o.lat, lon: o.lon, municipio: o.municipio, estado: o.estado })
+        }
+        const auto = await evaluarPunto(+ev.lat, +ev.lon, ev.escenario || 'SSP2-4.5')
+        const revision = { ...(ev.revision || {}) }
+        for (const id of sugerirPrioritarios(filasPeligros(auto, revision))) revision[id] = { ...(revision[id] || {}), prioritario: true }
+        actualizar(await guardarEvaluacion(p.id, { automatico: auto, revision, evaluado_at: new Date().toISOString() }))
+        ok++
+      } catch (e) { console.error(p.name, e) }
+    }
+    setLote(`Listo: ${ok} evaluados${sinUbicar ? `, ${sinUbicar} sin ubicar (revisa su dirección)` : ''}.`)
+  }
+
+  const conUbicacion = lista.filter(p => evs[p.id]?.lat != null || p.location?.trim()).length
+  const evaluados = lista.filter(p => evs[p.id]?.evaluado_at).length
+
+  return (
+    <div className="main dsp ix">
+      <div className="page-header">
+        <div>
+          <h1 className="page-title">LEED <span className="accent">v5</span></h1>
+          <div className="page-subtitle">Herramientas complementarias: los prerrequisitos del Proceso Integrador prellenados con datos públicos de México</div>
+        </div>
+      </div>
+      <div className="tabs" role="tablist">
+        {[['proyectos', 'Proyectos'], ['biblioteca', 'Biblioteca LEED v5']].map(([k, t]) => <div key={k} role="tab" tabIndex={0} aria-selected={tab === k} className={`tab${tab === k ? ' active' : ''}`} onClick={() => setTab(k)} onKeyDown={e => e.key === 'Enter' && setTab(k)}>{t}</div>)}
+      </div>
+      {error && <div className="card dsp-error">{error}</div>}
+      {evs._sinTabla && <div className="card dsp-error">Falta correr en Supabase <code>supabase/migration_2026_12_leed_v5.sql</code>.</div>}
+
+      {tab === 'biblioteca' ? (
+        <section className="card ix-sec">
+          <p className="sub" style={{ marginTop: 0 }}>Complementan las plantillas y calculadoras oficiales del USGBC. Las herramientas de Green Badger solo funcionan con direcciones de EUA; para México usa la pestaña Proyectos.</p>
+          {BIBLIOTECA.map(g => (
+            <details key={g.grupo} className="ix-det" open>
+              <summary><span><b>{g.grupo}</b> <span className="sub">· {g.items.length}</span></span></summary>
+              <ul className="lv-bib">{g.items.map(([n, d, u]) => <li key={u}><a href={u} target="_blank" rel="noreferrer"><b>{n}</b></a><span className="sub"> · {d}</span></li>)}</ul>
+            </details>
+          ))}
+        </section>
+      ) : !proyectos ? <div className="spinner" /> : (
+        <>
+          <div className="card ix-portada">
+            <h2>{evaluados} de {lista.length} proyectos activos{soloLeed ? ' LEED' : ''} con evaluación LEED v5</h2>
+            <p>Por proyecto: IPp1 (16 peligros con dato observado, proyección 2040–2059 y riesgo), IPp2 (5 categorías con guía y fuentes de México) e IPp3 (carbono operativo con el factor oficial de la red). Todo se exporta a Excel. {conUbicacion} tienen dirección para evaluarse solos.</p>
+          </div>
+          <div className="ii-filtros">
+            <input className="input" placeholder="Buscar proyecto, cliente o ciudad" value={busca} onChange={e => setBusca(e.target.value)} aria-label="Buscar proyecto" />
+            <label className="lv-check"><input type="checkbox" checked={soloLeed} onChange={e => setSoloLeed(e.target.checked)} /> Solo proyectos LEED</label>
+            <button className="btn btn-primary" type="button" onClick={evaluarTodos} disabled={!!lote && !lote.startsWith('Listo')}>Evaluar todos los pendientes</button>
+            {lote && <span className="sub">{lote}</span>}
+          </div>
+          <section className="card ix-sec">
+            {lista.map(p => {
+              const ev = evs[p.id]
+              const filas = ev?.automatico?.clima ? filasPeligros(ev.automatico, ev.revision) : null
+              const prio = filas ? filas.filter(f => f.prioritario).map(f => f.nombre.split(' (')[0]).join(', ') : ''
+              return (
+                <details key={p.id} className="ix-det">
+                  <summary>
+                    <span><b>{p.name}</b> <span className="sub">· {p.client || '—'} · {ev?.municipio || p.location || 'sin ubicación'}</span></span>
+                    <span className={`ix-pill ${ev?.evaluado_at ? 'ok' : 'sin'}`}>{ev?.evaluado_at ? `Prioritarios: ${prio || '—'}` : 'Sin evaluar'}</span>
+                  </summary>
+                  <Proyecto p={p} ev={ev} onCambio={actualizar} />
+                </details>
+              )
+            })}
+            {!lista.length && <p className="sub">No hay proyectos activos con ese filtro.</p>}
+          </section>
+          <p className="dsp-nota">Datos: NASA POWER (clima diario 1995–2024 del punto), Banco Mundial CCKP CMIP6 (cambio 2040–2059 por escenario, nivel país), USGS (sismos), OpenStreetMap (ubicación), SEMARNAT/CRE (FESEN 2024). Es un prellenado: el equipo revisa y ajusta antes de subirlo a LEED Online. Lista de peligros según IPp1 de LEED v5 BD+C.</p>
+        </>
+      )}
+    </div>
+  )
+}

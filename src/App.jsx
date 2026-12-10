@@ -1,4 +1,4 @@
-import { useState } from 'react'
+import { Suspense, lazy, useState } from 'react'
 import VersionNueva from './components/VersionNueva'
 import { BrowserRouter, Routes, Route, Navigate } from 'react-router-dom'
 import { pideContrasena, supabase } from './lib/supabase'
@@ -8,27 +8,35 @@ import TopBar from './components/TopBar'
 import BarraLateral from './components/BarraLateral'
 import Toast from './components/Toast'
 import Login from './pages/Login'
-import Projects from './pages/Projects'
-import Inicio from './pages/Inicio'
-import ProjectSetup from './pages/ProjectSetup'
-import Estimation from './pages/Estimation'
-import History from './pages/History'
-import Aditivas from './pages/Aditivas'
-import AditivaForm from './pages/AditivaForm'
-import Dashboard from './pages/Dashboard'
-import Directorio from './pages/Directorio'
-import Proyecciones from './pages/Proyecciones'
-import ProyeccionesProyecto from './pages/ProyeccionesProyecto'
-import Track from './pages/Track'
-import Checador from './pages/Checador'
-import Indicadores from './pages/Indicadores'
-import IndicadoresPresentacion from './pages/IndicadoresPresentacion'
-import IndicadoresIndividuales from './pages/IndicadoresIndividuales'
-import Cobranza from './pages/Cobranza'
-import Comercial from './pages/Comercial'
-import Finanzas from './pages/Finanzas'
-import ReporteCx from './pages/ReporteCx'
-import Manual from './pages/Manual'
+
+// Cada sección se descarga al abrirla: la app arranca más rápido.
+// Si se publicó una versión nueva mientras la app estaba abierta, el archivo viejo ya no existe: se recarga una vez.
+const lazyRecarga = f => lazy(() => f().then(m => { sessionStorage.removeItem('recargaVersion'); return m }).catch(e => {
+  if (!sessionStorage.getItem('recargaVersion')) { sessionStorage.setItem('recargaVersion', '1'); window.location.reload(); return new Promise(() => {}) }
+  throw e
+}))
+const Projects = lazyRecarga(() => import('./pages/Projects'))
+const Inicio = lazyRecarga(() => import('./pages/Inicio'))
+const ProjectSetup = lazyRecarga(() => import('./pages/ProjectSetup'))
+const Estimation = lazyRecarga(() => import('./pages/Estimation'))
+const History = lazyRecarga(() => import('./pages/History'))
+const Aditivas = lazyRecarga(() => import('./pages/Aditivas'))
+const AditivaForm = lazyRecarga(() => import('./pages/AditivaForm'))
+const Dashboard = lazyRecarga(() => import('./pages/Dashboard'))
+const Directorio = lazyRecarga(() => import('./pages/Directorio'))
+const Proyecciones = lazyRecarga(() => import('./pages/Proyecciones'))
+const ProyeccionesProyecto = lazyRecarga(() => import('./pages/ProyeccionesProyecto'))
+const Track = lazyRecarga(() => import('./pages/Track'))
+const Checador = lazyRecarga(() => import('./pages/Checador'))
+const Indicadores = lazyRecarga(() => import('./pages/Indicadores'))
+const IndicadoresPresentacion = lazyRecarga(() => import('./pages/IndicadoresPresentacion'))
+const IndicadoresIndividuales = lazyRecarga(() => import('./pages/IndicadoresIndividuales'))
+const Cobranza = lazyRecarga(() => import('./pages/Cobranza'))
+const Comercial = lazyRecarga(() => import('./pages/Comercial'))
+const Finanzas = lazyRecarga(() => import('./pages/Finanzas'))
+const ReporteCx = lazyRecarga(() => import('./pages/ReporteCx'))
+const Manual = lazyRecarga(() => import('./pages/Manual'))
+const LeedV5 = lazyRecarga(() => import('./pages/LeedV5'))
 
 function PrivateRoute({ children }) {
   const { session, loading } = useAuth()
@@ -57,6 +65,7 @@ export default function App() {
       <div className="app-cuerpo">
       {session && <BarraLateral />}
       <div className="app-contenido">
+      <Suspense fallback={<div className="spinner" style={{ marginTop: 60 }} />}>
       <Routes>
         <Route path="/login" element={session ? <Navigate to="/" replace /> : <Login />} />
         <Route path="/" element={<PrivateRoute><Inicio /></PrivateRoute>} />
@@ -69,6 +78,7 @@ export default function App() {
         <Route path="/checador" element={<PrivateRoute><Checador /></PrivateRoute>} />
         <Route path="/reporte-diario" element={<Navigate to="/track?tab=diario" replace />} />
         <Route path="/reporte-cx" element={<PrivateRoute><ReporteCx /></PrivateRoute>} />
+        <Route path="/leed-v5" element={<PrivateRoute><LeedV5 /></PrivateRoute>} />
         <Route path="/desempeno" element={<Navigate to="/indicadores" replace />} />
         <Route path="/indicadores" element={<PrivateRoute><Indicadores /></PrivateRoute>} />
         <Route path="/indicadores/individuales" element={<PrivateRoute><IndicadoresIndividuales /></PrivateRoute>} />
@@ -85,6 +95,7 @@ export default function App() {
         <Route path="/manual" element={<PrivateRoute><Manual /></PrivateRoute>} />
         <Route path="*" element={<Navigate to="/" replace />} />
       </Routes>
+      </Suspense>
       </div>
       </div>
     </BrowserRouter>
