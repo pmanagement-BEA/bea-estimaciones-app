@@ -1,14 +1,15 @@
 // LEED v5 · herramientas complementarias: los prerrequisitos del Proceso Integrador de cada proyecto activo
 // (IPp1 resiliencia climática, IPp2 impacto humano, IPp3 carbono) prellenados con datos públicos para México,
 // más una biblioteca de recursos LEED v5. Retroactivo: se puede correr para todos los proyectos activos.
-import { useCallback, useEffect, useMemo, useState } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { supabase } from '../lib/supabase'
 import { cargarExcelJS } from '../lib/cargarModulo'
 import {
-  ESCENARIOS, HORIZONTES, horizonteDe, CUESTIONARIO, USOS, MESES, brief, FESEN, IMPACTO, BIBLIOTECA, PRECISION_TXT, fueraDeMexico, ubicar, evaluarPunto, filasPeligros, sugerirPrioritarios,
+  servicios as buscarServicios, ESCENARIOS, HORIZONTES, horizonteDe, CUESTIONARIO, USOS, MESES, brief, FESEN, IMPACTO, BIBLIOTECA, PRECISION_TXT, fueraDeMexico, ubicar, evaluarPunto, filasPeligros, sugerirPrioritarios,
   nivelTxt, carbono, cargarEvaluaciones, guardarEvaluacion, exportarExcel,
 } from '../lib/leedv5'
 
+const espera = ms => new Promise(r => setTimeout(r, ms))
 const fmtT = n => (n == null || Number.isNaN(n) ? '—' : (+n).toLocaleString('es-MX', { maximumFractionDigits: 1 }))
 const esLeed = p => /leed/i.test(p.service_type || '') || /-(CL|GB)\./i.test(p.name || '')
 const NIV = [['', 'Auto'], [1, 'Bajo'], [2, 'Medio'], [3, 'Alto']]
@@ -247,7 +248,7 @@ export default function LeedV5() {
     if (!(ev?.lat != null || p.location?.trim())) return false
     if (!ev?.revision?._manual && ev?.revision?._geoV !== GEOV && p.location?.trim()) return true
     if (ev?.lat == null && ev?.revision?._geoV === GEOV) return false // ya se intentó con este buscador y no se pudo ubicar
-    return !ev?.evaluado_at || ev.automatico?.clima?.elevacionCelda === undefined || ev.automatico?.clima?.agua === undefined || ev.automatico?.servicios === undefined
+    return !ev?.evaluado_at || ev.automatico?.clima?.elevacionCelda === undefined || ev.automatico?.clima?.agua === undefined
   }
   // Retroactivo: ubica (con la ubicación capturada en el proyecto) y evalúa todos los que falten
   const evaluarTodos = async () => {
@@ -275,12 +276,30 @@ export default function LeedV5() {
     setLote(`Listo: ${ok} evaluados${mejorados ? ` (${mejorados} reubicados)` : ''}${sinUbicar ? `, ${sinUbicar} sin ubicar o fuera de México` : ''}.`)
   }
 
+  const evsRef = useRef(evs)
+  useEffect(() => { evsRef.current = evs }, [evs])
+  // Servicios cercanos que no se pudieron traer (el servidor de OpenStreetMap a veces está saturado): se reintentan solos cada 6 h
+  const completarServicios = async () => {
+    const evs = evsRef.current // lo más reciente: evaluarTodos acaba de actualizar
+    const faltan = lista.filter(p => { const a = evs[p.id]?.automatico; return a && evs[p.id]?.lat != null && !a.servicios && (!a.serviciosIntento || Date.now() - new Date(a.serviciosIntento) > 6 * 3600e3) })
+    let ok = 0
+    for (const [k, p] of faltan.entries()) {
+      setLote(`Servicios cercanos ${k + 1} de ${faltan.length}: ${p.name}`)
+      const ev = evs[p.id]
+      const sv = await buscarServicios(+ev.lat, +ev.lon).catch(() => null)
+      if (sv) ok++
+      try { actualizar(await guardarEvaluacion(p.id, { automatico: { ...ev.automatico, servicios: sv, serviciosIntento: new Date().toISOString() } })) } catch (e) { console.error(e) }
+      await espera(2000)
+    }
+    if (faltan.length) setLote(`Listo: servicios cercanos de ${ok} de ${faltan.length} proyectos${ok < faltan.length ? ' (los demás se reintentan solos más tarde)' : ''}.`)
+  }
+
   // Automático: al abrir la sección se evalúan solos los proyectos activos que todavía no tienen evaluación
   const [autoHecho, setAutoHecho] = useState(false)
   useEffect(() => {
     if (autoHecho || !proyectos || evs._sinTabla) return
     setAutoHecho(true)
-    if (lista.some(necesita)) evaluarTodos()
+    ;(async () => { if (lista.some(necesita)) await evaluarTodos(); await espera(800); await completarServicios() })()
   }, [proyectos, evs, lista, autoHecho]) // eslint-disable-line react-hooks/exhaustive-deps
 
   const conUbicacion = lista.filter(p => evs[p.id]?.lat != null || p.location?.trim()).length

@@ -254,9 +254,9 @@ export const USOS = [
 ]
 const esTransporte = x => x.highway === 'bus_stop' || ['platform', 'station', 'stop_position'].includes(x.public_transport) || ['station', 'tram_stop', 'halt', 'subway_entrance'].includes(x.railway)
 const metros = (a, b, c, d) => Math.round(Math.hypot((a - c) * 111320, (b - d) * 111320 * Math.cos(a * Math.PI / 180)))
-async function servicios(lat, lon) {
+export async function servicios(lat, lon) {
   const q = `[out:json][timeout:40];(nwr(around:800,${lat},${lon})[amenity];nwr(around:800,${lat},${lon})[shop];nwr(around:800,${lat},${lon})[leisure~"park|fitness_centre|sports_centre|playground"];nwr(around:800,${lat},${lon})[highway=bus_stop];nwr(around:800,${lat},${lon})[public_transport];nwr(around:800,${lat},${lon})[railway~"station|tram_stop|halt|subway_entrance"];);out center tags;`
-  for (const srv of ['https://overpass-api.de/api/interpreter', 'https://overpass.kumi.systems/api/interpreter']) {
+  for (const srv of ['https://maps.mail.ru/osm/tools/overpass/api/interpreter', 'https://overpass-api.de/api/interpreter', 'https://overpass.kumi.systems/api/interpreter']) {
     try {
       const r = await fetch(srv, { method: 'POST', body: 'data=' + encodeURIComponent(q), signal: AbortSignal.timeout(60000) })
       if (!r.ok) continue
