@@ -89,17 +89,17 @@ function HorasConceptos({ x, tpId, email, mes, onAbrir, onCerrar }) {
           <button className="btn btn-outline btn-sm" onClick={onCerrar} aria-label="Cerrar">✕</button>
         </span>
       </div>
-      <p className="sub" style={{ margin: '4px 0 8px' }}>Sus horas de {textoMes(mes).toLowerCase()}: {h(hD)} directas (conceptos de la estimación) · {h(hI)} indirectas · {h(sinActividad)} sin actividad</p>
+      <p className="sub" style={{ margin: '4px 0 8px' }}>Sus horas de {textoMes(mes).toLowerCase()}: {h(hD + sinActividad)} directas{sinActividad > 0.01 ? ` (${h(sinActividad)} sin concepto)` : ''} · {h(hI)} indirectas</p>
       <div className="dsp-tabla-wrap">
         <table className="dsp-tabla">
           <thead><tr><th>Concepto o actividad</th><th className="n">Sus horas</th><th className="n">% de sus horas</th><th className="n">Cobrado en el mes</th></tr></thead>
           <tbody>
-            {directas.length > 0 && <tr><td colSpan={4} className="sub"><b>Directas · conceptos de la estimación</b></td></tr>}
+            {(directas.length > 0 || sinActividad > 0.01) && <tr><td colSpan={4} className="sub"><b>Directas</b></td></tr>}
+            {sinActividad > 0.01 && <tr><td>Sin concepto <span className="sub">· horas del proyecto sin actividad en Toggl</span></td><td className="n">{h(sinActividad)}</td><td className="n">{pct(total > 0 ? sinActividad / total * 100 : null)}</td><td className="n sub">—</td></tr>}
             {directas.map(c => <tr key={c.id}><td><b>{c.key}</b> {c.descripcion}{c.horasEstimadas > c.horas / 2 && <span className="sub"> · ligada desde Toggl</span>}</td><td className="n">{h(c.horas)}</td><td className="n">{pct(total > 0 ? c.horas / total * 100 : null)}</td><td className="n">{cobrado[c.key] ? fmt(cobrado[c.key]) : <span className="sub">no se cobró</span>}</td></tr>)}
             {indirectas.length > 0 && <tr><td colSpan={4} className="sub"><b>Indirectas · actividades que no son concepto</b></td></tr>}
             {indirectas.map(y => <tr key={y.k}><td>{y.nombre} <span className="sub">· {y.origen}</span></td><td className="n">{h(y.horas)}</td><td className="n">{pct(total > 0 ? y.horas / total * 100 : null)}</td><td className="n sub">—</td></tr>)}
-            {sinActividad > 0.01 && <tr><td>Sin actividad <span className="sub">· falta decir en qué (cuenta como directa del proyecto)</span></td><td className="n">{h(sinActividad)}</td><td className="n">{pct(total > 0 ? sinActividad / total * 100 : null)}</td><td className="n sub">—</td></tr>}
-            <tr><td><b>Total</b></td><td className="n"><b>{h(total)}</b></td><td className="n"><b>100%</b></td><td /></tr>
+                        <tr><td><b>Total</b></td><td className="n"><b>{h(total)}</b></td><td className="n"><b>100%</b></td><td /></tr>
           </tbody>
         </table>
       </div>
