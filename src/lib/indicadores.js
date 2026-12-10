@@ -99,7 +99,7 @@ export async function guardarEnvio(mes, area, estado) {
 // sentido: 'mayor' (más es mejor) · 'menor' (menos es mejor) · null (solo informativo)
 // tipo: pct · num · dinero · horas · sino · texto
 export const SECCIONES_IND = [
-  { id: 'negocio', nombre: 'Indicadores de negocio', responsable: 'Dirección' },
+  { id: 'negocio', nombre: 'Desempeño General', responsable: 'Dirección' },
   { id: 'calidad', nombre: 'Sistema de Calidad y ASG', responsable: 'Calidad' },
   { id: 'comercial', nombre: 'Comercial', responsable: 'Comercial' },
   { id: 'admin', nombre: 'Administración y Finanzas', responsable: 'Administración y Finanzas' },

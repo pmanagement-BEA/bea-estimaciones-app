@@ -31,7 +31,7 @@ export const tonoDe = i => (i.tono || (i.valor == null ? '' : 'neutro'))
 /** Dirección General (puesto en el Directorio): la única que reabre un área ya enviada. */
 export const esDireccionGeneral = puesto => /direcci[oó]n general|director(a)? general|\bceo\b|\bdg\b/i.test(puesto || '')
 
-const nombreCorto = n => n.replace(' en Edificación Sustentable', '').replace('Sistema de ', '').replace('Indicadores de negocio', 'Negocio')
+const nombreCorto = n => n.replace(' en Edificación Sustentable', '').replace('Sistema de ', '').replace('Indicadores de negocio', 'Desempeño General')
 
 /** Lo que cada área captura y palomea (las claves que se guardan en indicadores_mes). */
 export function itemsDeCaptura(sec) {

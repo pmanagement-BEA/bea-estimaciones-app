@@ -108,7 +108,7 @@ export default function IndicadoresPresentacion() {
     laminas.push(
       <Lamina key={s.id + '-sep'} clase="lm-sep" borrador={borrador}>
         <img className="lm-fondo" src={`${BASE}fondos/${FONDOS[k % FONDOS.length]}.webp`} alt="" />
-        <div className="lm-sep-t">{s.nombre === 'Indicadores de negocio' ? 'Indicadores de negocio' : s.nombre}</div>
+        <div className="lm-sep-t">{s.nombre}</div>
         <div className="lm-sep-pie"><img src={`${BASE}bea_logo_blanco.png`} alt="" /><span>01-800-BEA-LEED · www.bioconstruccion.com.mx</span></div>
       </Lamina>,
     )
