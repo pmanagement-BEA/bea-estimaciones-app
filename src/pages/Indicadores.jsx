@@ -8,7 +8,7 @@ import { useAuth } from '../hooks/useAuth'
 import { useVeDesempeno } from '../hooks/useVeDesempeno'
 import { cargarIndicadores, cargarCaptura, cargarEnvios, guardarItem, guardarEnvio, SECCIONES_IND, fmt, num1, pctTxt } from '../lib/indicadores'
 import { armarReporte, itemsDeCaptura, guardarSnapshot, valorTxt, metaTxt, formato, TONO, esDireccionGeneral } from '../lib/indicadoresReporte'
-import { mesIso, textoMes } from '../lib/proyecciones'
+import { mesIso, sumarMeses, textoMes } from '../lib/proyecciones'
 
 const lower = s => String(s || '').toLowerCase().trim()
 const AREA_A_SECCION = { 'Consultoría': 'cv', 'Commissioning': 'cx', 'Modelación': 'me' }
@@ -253,7 +253,17 @@ export default function Indicadores() {
   const navigate = useNavigate()
   const { profile } = useAuth()
   const permiso = useVeDesempeno(profile?.email)
-  const [mes, setMes] = useState(mesAnteriorDe)
+  // Mes del reporte: por omisión el mes anterior (se presenta a mes vencido). Si nadie eligió otro,
+  // avanza solo cuando cambia el mes, aunque la página se quede abierta (el día 1 pasa al mes que sigue).
+  const [elegido, setElegido] = useState(null)
+  const [automatico, setAutomatico] = useState(mesAnteriorDe)
+  useEffect(() => {
+    const t = setInterval(() => setAutomatico(m => (m === mesAnteriorDe() ? m : mesAnteriorDe())), 60000)
+    return () => clearInterval(t)
+  }, [])
+  const mes = elegido || automatico
+  const setMes = m => setElegido(m === mesAnteriorDe() ? null : m)
+  const opcionesMes = useMemo(() => Array.from({ length: 24 }, (_, k) => sumarMeses(automatico, 1 - k)), [automatico])
   const [crudo, setCrudo] = useState(null)
   const [error, setError] = useState('')
   const [cargando, setCargando] = useState(false)
@@ -294,7 +304,9 @@ export default function Indicadores() {
           <button className="btn btn-outline" onClick={() => navigate('/cobranza')}>Cobranza</button>
           <button className="btn btn-outline" onClick={() => navigate('/comercial')}>Comercial</button>
           <button className="btn btn-outline" onClick={() => navigate('/finanzas')}>Finanzas</button>
-          <input type="month" className="input" value={mes} max={mesIso(new Date())} onChange={e => e.target.value && setMes(e.target.value)} aria-label="Mes del reporte" />
+          <select className="input" value={mes} onChange={e => setMes(e.target.value)} aria-label="Mes del reporte">
+            {opcionesMes.map(m => <option key={m} value={m}>{textoMes(m)}{m === automatico ? ' (mes a reportar)' : m === opcionesMes[0] ? ' (en curso)' : ''}</option>)}
+          </select>
           <button className="btn btn-outline" onClick={cargar} disabled={cargando}>{cargando ? 'Actualizando…' : 'Actualizar'}</button>
           <button className="btn btn-primary" onClick={() => navigate(`/indicadores/presentacion?mes=${mes}`)} disabled={!rep?.secciones}>Presentación</button>
         </div>
