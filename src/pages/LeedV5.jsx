@@ -5,15 +5,29 @@ import { useCallback, useEffect, useMemo, useState } from 'react'
 import { supabase } from '../lib/supabase'
 import { cargarExcelJS } from '../lib/cargarModulo'
 import {
-  ESCENARIOS, FESEN, IMPACTO, BIBLIOTECA, ubicar, evaluarPunto, filasPeligros, sugerirPrioritarios,
+  ESCENARIOS, FESEN, IMPACTO, BIBLIOTECA, PRECISION_TXT, ubicar, evaluarPunto, filasPeligros, sugerirPrioritarios,
   nivelTxt, carbono, cargarEvaluaciones, guardarEvaluacion, exportarExcel,
 } from '../lib/leedv5'
 
 const fmtT = n => (n == null || Number.isNaN(n) ? '—' : (+n).toLocaleString('es-MX', { maximumFractionDigits: 1 }))
-const espera = ms => new Promise(r => setTimeout(r, ms))
 const esLeed = p => /leed/i.test(p.service_type || '') || /-(CL|GB)\./i.test(p.name || '')
 const NIV = [['', 'Auto'], [1, 'Bajo'], [2, 'Medio'], [3, 'Alto']]
 const ESA = [[1, 'Baja'], [2, 'Media'], [3, 'Alta']]
+
+const km = (a, b) => Math.hypot((a.lat - b.lat) * 111, (a.lon - b.lon) * 111 * Math.cos(a.lat * Math.PI / 180))
+const PREC = { exacta: 4, calle: 3, colonia: 2, municipio: 1 }
+const precisionDe = ev => ev?.revision?._precision || (ev?.revision?._ubicacionAprox ? 'municipio' : null)
+async function evaluarYGuardar(id, ev) {
+  const auto = await evaluarPunto(+ev.lat, +ev.lon, ev.escenario || 'SSP2-4.5')
+  const revision = { ...(ev.revision || {}) }
+  const automaticos = revision._prioAuto !== false // si el equipo no ha tocado los prioritarios, se vuelven a sugerir
+  if (automaticos) {
+    for (const k of Object.keys(revision)) if (revision[k]?.prioritario) revision[k] = { ...revision[k], prioritario: false }
+    for (const k of sugerirPrioritarios(filasPeligros(auto, revision))) revision[k] = { ...(revision[k] || {}), prioritario: true }
+    revision._prioAuto = true
+  }
+  return guardarEvaluacion(id, { automatico: auto, revision, evaluado_at: new Date().toISOString() })
+}
 
 function Texto({ valor, onGuardar, area, ...props }) {
   const [v, setV] = useState(valor ?? '')
@@ -36,21 +50,25 @@ function Proyecto({ p, ev, onCambio }) {
     try { const l = await ubicar(dir); setOpciones(l); if (!l.length) setError('No encontré esa dirección; prueba con calle, colonia y ciudad.') } catch (e) { setError(e.message) }
     setEstado('')
   }
-  const elegir = async o => { setOpciones(null); await guardar({ direccion: dir, lat: o.lat, lon: o.lon, municipio: o.municipio, estado: o.estado, revision: { ...(ev?.revision || {}), _ubicacionAprox: !!o.aprox } }) }
+  const elegir = async o => {
+    setOpciones(null); setError(''); setEstado('Evaluando con la nueva ubicación…')
+    try {
+      const nuevo = await guardarEvaluacion(p.id, { direccion: dir, lat: o.lat, lon: o.lon, municipio: o.municipio, estado: o.estado, revision: { ...(ev?.revision || {}), _ubicacionAprox: !!o.aprox, _precision: o.precision, _manual: true, _geoV: 2 } })
+      onCambio(await evaluarYGuardar(p.id, nuevo))
+    } catch (e) { setError('No se pudo guardar: ' + (e.message || e)) }
+    setEstado('')
+  }
   const correr = async () => {
     if (ev?.lat == null) { setError('Primero ubica el proyecto.'); return }
     setError(''); setEstado('Consultando NASA, Banco Mundial y USGS…')
     try {
-      const auto = await evaluarPunto(+ev.lat, +ev.lon, ev.escenario || 'SSP2-4.5')
-      const revision = { ...(ev.revision || {}) }
-      const filas = filasPeligros(auto, revision)
-      if (!filas.some(f => f.prioritario)) for (const id of sugerirPrioritarios(filas)) revision[id] = { ...(revision[id] || {}), prioritario: true }
-      await guardar({ automatico: auto, revision, evaluado_at: new Date().toISOString() })
+      onCambio(await evaluarYGuardar(p.id, ev))
     } catch (e) { setError('No se pudo evaluar: ' + (e.message || e)) }
     setEstado('')
   }
   const filas = ev?.automatico?.clima ? filasPeligros(ev.automatico, ev.revision) : null
-  const setRev = (id, campo, valor) => guardar({ revision: { ...(ev.revision || {}), [id]: { ...(ev.revision?.[id] || {}), [campo]: valor } } })
+  const setRev = (id, campo, valor) => guardar({ revision: { ...(ev.revision || {}), ...(campo === 'prioritario' ? { _prioAuto: false } : {}), [id]: { ...(ev.revision?.[id] || {}), [campo]: valor } } })
+  const prec = precisionDe(ev)
   const cb = carbono(ev?.carbono)
   const setCb = (campo, valor) => guardar({ carbono: { ...(ev?.carbono || {}), [campo]: valor } })
   const mapa = ev?.lat != null ? `https://www.google.com/maps?q=${ev.lat},${ev.lon}` : null
@@ -61,20 +79,21 @@ function Proyecto({ p, ev, onCambio }) {
       <div className="lv-ubica">
         <label className="lv-lab" htmlFor={'dir-' + p.id}>Dirección del predio</label>
         <div className="lv-fila">
-          <input id={'dir-' + p.id} className="input" value={dir} onChange={e => setDir(e.target.value)} placeholder="Calle, número, colonia, ciudad, estado" />
+          <input id={'dir-' + p.id} className="input" value={dir} onChange={e => setDir(e.target.value)} placeholder="Calle y número, colonia, ciudad, estado · o coordenadas · o liga de Google Maps" />
           <button className="btn btn-outline" type="button" onClick={buscar} disabled={!dir.trim()}>Ubicar</button>
           <select className="input" aria-label="Escenario de emisiones" value={ev?.escenario || 'SSP2-4.5'} onChange={e => guardar({ escenario: e.target.value })}>{Object.keys(ESCENARIOS).map(s => <option key={s}>{s}</option>)}</select>
           <button className="btn btn-primary" type="button" onClick={correr} disabled={ev?.lat == null || !!estado}>{ev?.evaluado_at ? 'Volver a evaluar' : 'Evaluar'}</button>
         </div>
-        {opciones && opciones.length > 0 && <ul className="lv-opciones">{opciones.map((o, k) => <li key={k}><button type="button" className="dsp-link" onClick={() => elegir(o)}>{o.nombre}</button>{o.aprox && <span className="sub"> · aproximada (por municipio)</span>}</li>)}</ul>}
-        <p className="sub">{ev?.lat != null ? <>Ubicado{ev.revision?._ubicacionAprox ? ' (aproximado, por municipio)' : ''} en {ev.municipio || '—'}, {ev.estado || '—'} ({(+ev.lat).toFixed(4)}, {(+ev.lon).toFixed(4)}) · <a href={mapa} target="_blank" rel="noreferrer">ver en el mapa</a></> : 'Sin ubicar todavía.'}{estado && ` · ${estado}`}{ev?.evaluado_at && ` · evaluado ${new Date(ev.evaluado_at).toLocaleString('es-MX', { dateStyle: 'medium', timeStyle: 'short' })}`}</p>
+        {opciones && opciones.length > 0 && <ul className="lv-opciones">{opciones.map((o, k) => <li key={k}><button type="button" className="dsp-link" onClick={() => elegir(o)}>{o.nombre}</button><span className={'sub' + (o.aprox ? ' lv-aprox' : '')}> · {PRECISION_TXT[o.precision]}</span></li>)}</ul>}
+        <p className="sub">{ev?.lat != null ? <>Ubicado{prec ? <span className={PREC[prec] < 3 ? 'lv-aprox' : ''}> · {PRECISION_TXT[prec]}</span> : ''} en {ev.municipio || '—'}, {ev.estado || '—'} ({(+ev.lat).toFixed(4)}, {(+ev.lon).toFixed(4)}) · <a href={mapa} target="_blank" rel="noreferrer">ver en el mapa</a></> : 'Sin ubicar todavía.'}{estado && ` · ${estado}`}{ev?.evaluado_at && ` · evaluado ${new Date(ev.evaluado_at).toLocaleString('es-MX', { dateStyle: 'medium', timeStyle: 'short' })}`}</p>
+        {ev?.lat != null && PREC[prec] < 3 && <p className="sub lv-aprox">La ubicación es aproximada: puede tomar la celda de clima vecina y la elevación equivocada. Para que sea exacta, en Google Maps da clic derecho sobre el predio, copia las coordenadas y pégalas arriba (o pega la liga), y dale Ubicar.</p>}
       </div>
 
       <details className="ix-sub" open>
         <summary><span>IPp1 · Evaluación de resiliencia climática</span><span className="sub">{filas ? `${filas.filter(f => f.prioritario).length} prioritarios · ${filas.filter(f => f.nivel == null).length} por revisar` : 'sin evaluar'}</span></summary>
         {!filas ? <p className="sub">Ubica el proyecto y dale Evaluar: la app trae 30 años de clima del punto, la proyección 2040–2059 del escenario elegido y los sismos cercanos.</p> : (
           <>
-            <p className="sub">Clima observado {ev.automatico.clima.periodo} (NASA POWER) · proyección 2040–2059 {ev.automatico.escenario} (Banco Mundial CMIP6, cambio a nivel país aplicado al sitio) · elevación {fmtT(ev.automatico.clima.elevacion)} m. LEED pide al menos 2 peligros prioritarios.</p>
+            <p className="sub">Clima observado {ev.automatico.clima.periodo} (NASA POWER) · proyección 2040–2059 {ev.automatico.escenario} (Banco Mundial CMIP6, cambio a nivel país aplicado al sitio) · elevación {ev.automatico.clima.elevacionFuente === 'predio' ? 'del predio' : 'de la celda'} {fmtT(ev.automatico.clima.elevacion)} m. En empate de riesgo se sugiere el peligro que más empeora a futuro. LEED pide al menos 2 peligros prioritarios.</p>
             <div className="dsp-tabla-wrap">
               <table className="dsp-tabla lv-tabla">
                 <thead><tr><th>Peligro</th><th>Observado</th><th>Proyectado</th><th>Nivel</th><th>Exposición</th><th>Sensibilidad</th><th>Capacidad adaptativa</th><th>Riesgo</th><th>Prioritario</th><th>Notas</th></tr></thead>
@@ -154,28 +173,36 @@ export default function LeedV5() {
   const lista = useMemo(() => (proyectos || []).filter(p => (!soloLeed || esLeed(p)) && (!busca || `${p.name} ${p.client} ${p.location}`.toLowerCase().includes(busca.toLowerCase()))), [proyectos, soloLeed, busca])
   const actualizar = ev => setEvs(s => ({ ...s, [ev.project_id]: ev }))
 
+  // Pendiente: sin evaluar, evaluado antes de la elevación del predio, o ubicado con el buscador anterior
+  const necesita = p => {
+    const ev = evs[p.id]
+    if (!(ev?.lat != null || p.location?.trim())) return false
+    return !ev?.evaluado_at || ev.automatico?.clima?.elevacionCelda === undefined || (!ev.revision?._manual && ev.revision?._geoV !== 2 && !!p.location?.trim())
+  }
   // Retroactivo: ubica (con la ubicación capturada en el proyecto) y evalúa todos los que falten
   const evaluarTodos = async () => {
-    const pendientes = lista.filter(p => !evs[p.id]?.evaluado_at && (evs[p.id]?.lat != null || p.location?.trim()))
-    let ok = 0, sinUbicar = 0
+    const pendientes = lista.filter(p => necesita(p))
+    let ok = 0, sinUbicar = 0, mejorados = 0
     for (const [k, p] of pendientes.entries()) {
       setLote(`Evaluando ${k + 1} de ${pendientes.length}: ${p.name}`)
       try {
         let ev = evs[p.id]
-        if (ev?.lat == null) {
-          await espera(1100) // regla de uso de OpenStreetMap: una consulta por segundo
-          const [o] = await ubicar(p.location)
-          if (!o) { sinUbicar++; continue }
-          ev = await guardarEvaluacion(p.id, { direccion: p.location, lat: o.lat, lon: o.lon, municipio: o.municipio, estado: o.estado, revision: { _ubicacionAprox: !!o.aprox } })
+        const yaUbicado = ev?.lat != null
+        if (!yaUbicado || (!ev.revision?._manual && ev.revision?._geoV !== 2 && p.location?.trim())) {
+          const [o] = p.location?.trim() ? await ubicar(p.location) : []
+          if (!o && !yaUbicado) { sinUbicar++; continue }
+          // solo si es más precisa y cae cerca de la anterior (evita una calle homónima en otra ciudad)
+          const mejor = o && (!yaUbicado || ((PREC[o.precision] || 0) > (PREC[precisionDe(ev)] || 2) && km(o, ev) < 30))
+          if (mejor && yaUbicado) mejorados++
+          ev = await guardarEvaluacion(p.id, mejor
+            ? { direccion: p.location, lat: o.lat, lon: o.lon, municipio: o.municipio, estado: o.estado, revision: { ...(ev?.revision || {}), _ubicacionAprox: !!o.aprox, _precision: o.precision, _geoV: 2 } }
+            : { revision: { ...(ev.revision || {}), _geoV: 2 } })
         }
-        const auto = await evaluarPunto(+ev.lat, +ev.lon, ev.escenario || 'SSP2-4.5')
-        const revision = { ...(ev.revision || {}) }
-        for (const id of sugerirPrioritarios(filasPeligros(auto, revision))) revision[id] = { ...(revision[id] || {}), prioritario: true }
-        actualizar(await guardarEvaluacion(p.id, { automatico: auto, revision, evaluado_at: new Date().toISOString() }))
+        actualizar(await evaluarYGuardar(p.id, ev))
         ok++
       } catch (e) { console.error(p.name, e) }
     }
-    setLote(`Listo: ${ok} evaluados${sinUbicar ? `, ${sinUbicar} sin ubicar (revisa su dirección)` : ''}.`)
+    setLote(`Listo: ${ok} evaluados${mejorados ? ` (${mejorados} con ubicación más precisa)` : ''}${sinUbicar ? `, ${sinUbicar} sin ubicar (revisa su dirección)` : ''}.`)
   }
 
   // Automático: al abrir la sección se evalúan solos los proyectos activos que todavía no tienen evaluación
@@ -183,7 +210,7 @@ export default function LeedV5() {
   useEffect(() => {
     if (autoHecho || !proyectos || evs._sinTabla) return
     setAutoHecho(true)
-    if (lista.some(p => !evs[p.id]?.evaluado_at && (evs[p.id]?.lat != null || p.location?.trim()))) evaluarTodos()
+    if (lista.some(necesita)) evaluarTodos()
   }, [proyectos, evs, lista, autoHecho]) // eslint-disable-line react-hooks/exhaustive-deps
 
   const conUbicacion = lista.filter(p => evs[p.id]?.lat != null || p.location?.trim()).length

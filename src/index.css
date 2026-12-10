@@ -1786,6 +1786,7 @@ select.ind-input{width:80px;text-align:left}
 .lv-ubica{margin-bottom:10px}
 .lv-opciones{list-style:none;margin:6px 0;padding:6px 10px;border:1px solid var(--border);border-radius:6px;background:var(--surface-2);font-size:13px}
 .lv-opciones li{padding:3px 0}
+.lv-aprox{color:#d9a400}
 .lv-tabla td{vertical-align:top}
 .lv-tabla .lv-sel{font-size:12px;padding:3px 6px;min-width:84px}
 .lv-tabla .input{font-size:12px}

@@ -32,29 +32,106 @@ export const PELIGROS = [
 ]
 
 // ── Ubicación ───────────────────────────────────────────────────────────────
-async function buscarOSM(texto) {
-  const r = await fetch(`https://nominatim.openstreetmap.org/search?format=jsonv2&addressdetails=1&limit=5&countrycodes=mx&accept-language=es&q=${encodeURIComponent(texto)}`)
+// La dirección importa: define la celda de clima de NASA (~50 × 60 km, un predio en el borde puede caer en la vecina),
+// la elevación del predio (nivel del mar, marejada, tsunami) y la distancia a los sismos.
+const espera = ms => new Promise(r => setTimeout(r, ms))
+let ultimaOSM = 0
+async function osm(url) { // regla de uso de OpenStreetMap: una consulta por segundo
+  const w = ultimaOSM + 1100 - Date.now(); if (w > 0) await espera(w)
+  ultimaOSM = Date.now()
+  const r = await fetch(url)
   if (!r.ok) throw new Error('No se pudo ubicar la dirección (OpenStreetMap)')
   return r.json()
 }
-/** Busca la dirección; si no la encuentra, prueba con lo último (colonia/municipio, estado) y lo marca como aproximado. */
+const PRECISION = { exacta: 4, calle: 3, colonia: 2, municipio: 1 }
+export const PRECISION_TXT = { exacta: 'exacta (el predio)', calle: 'a nivel calle', colonia: 'aproximada (por colonia)', municipio: 'aproximada (por municipio)' }
+const precisionOSM = t => (['house', 'building', 'amenity', 'shop', 'office', 'tourism', 'leisure', 'industrial', 'commercial', 'retail', 'place'].includes(t) ? 'exacta'
+  : ['road', 'highway', 'street', 'construction'].includes(t) ? 'calle'
+  : ['suburb', 'neighbourhood', 'quarter', 'district', 'locality', 'hamlet', 'isolated_dwelling', 'city_block', 'residential'].includes(t) ? 'colonia' : 'municipio')
+const deOSM = x => ({
+  lat: +x.lat, lon: +x.lon, nombre: x.display_name,
+  municipio: x.address?.city || x.address?.town || x.address?.municipality || x.address?.county || x.address?.village || '',
+  estado: x.address?.state || '',
+  precision: x.address?.house_number ? 'exacta' : precisionOSM(x.addresstype || x.type),
+})
+/** Abreviaturas comunes en direcciones de México que OpenStreetMap no entiende. */
+export function normalizarDireccion(t) {
+  return String(t || '')
+    .replace(/\bC\.?\s?P\.?\s*\d{5}\b/gi, '').replace(/\b\d{5}\b(?=\s*,|\s*$)/g, '')
+    .replace(/\bAv(e|da)?\.?\s/gi, 'Avenida ').replace(/\bBlvd?\.?\s/gi, 'Boulevard ').replace(/\bCalz\.?\s/gi, 'Calzada ')
+    .replace(/\bCarr\.?\s/gi, 'Carretera ').replace(/\bProl\.?\s/gi, 'Prolongación ').replace(/\bPriv\.?\s/gi, 'Privada ')
+    .replace(/\bGral\.?\s/gi, 'General ').replace(/\bLic\.?\s/gi, 'Licenciado ').replace(/\bIng\.?\s/gi, 'Ingeniero ')
+    .replace(/\bCol(onia)?\.?\s/gi, '').replace(/\bFracc(ionamiento)?\.?\s/gi, '').replace(/\b(No|Núm|Num)\.?\s*(?=\d)/gi, '').replace(/#\s*/g, '')
+    .replace(/\bS\/?N\b/gi, '').replace(/\bN\.?\s?L\.?$/i, 'Nuevo León').replace(/\bEdo\.?\s?(de\s)?Méx(ico)?\.?/gi, 'Estado de México').replace(/\bCDMX\b/gi, 'Ciudad de México')
+    .replace(/\s{2,}/g, ' ').replace(/\s*,\s*(,\s*)*/g, ', ').replace(/^[\s,]+|[\s,]+$/g, '')
+}
+/** Coordenadas pegadas ("25.67, -100.34") o una liga de Google Maps (…/@25.67,-100.34,… o ?q=25.67,-100.34). */
+export function coordenadasDe(t) {
+  const m = String(t || '').match(/@(-?\d{1,2}\.\d+),\s*(-?\d{1,3}\.\d+)/) || String(t || '').match(/(?:^|[=\s(])(-?\d{1,2}\.\d{3,})\s*,\s*(-?\d{1,3}\.\d{3,})/)
+  if (!m) return null
+  const lat = +m[1], lon = +m[2]
+  return Math.abs(lat) <= 90 && Math.abs(lon) <= 180 ? { lat, lon } : null
+}
+async function buscarOSM(q) {
+  return (await osm(`https://nominatim.openstreetmap.org/search?format=jsonv2&addressdetails=1&limit=5&countrycodes=mx&accept-language=es&q=${encodeURIComponent(q)}`)).map(deOSM)
+}
+async function buscarPhoton(q) { // segundo buscador (también OpenStreetMap, otro motor): encuentra números que Nominatim no
+  try {
+    const r = await fetch(`https://photon.komoot.io/api/?q=${encodeURIComponent(q)}&limit=5`)
+    if (!r.ok) return []
+    const d = await r.json()
+    return (d.features || []).filter(f => f.properties?.countrycode === 'MX').map(f => {
+      const x = f.properties
+      return {
+        lat: f.geometry.coordinates[1], lon: f.geometry.coordinates[0],
+        nombre: [x.name, [x.street, x.housenumber].filter(Boolean).join(' '), x.district, x.city, x.state].filter(Boolean).join(', '),
+        municipio: x.city || x.county || '', estado: x.state || '',
+        precision: x.housenumber || x.type === 'house' ? 'exacta' : x.type === 'street' ? 'calle' : ['district', 'locality'].includes(x.type) ? 'colonia' : 'municipio',
+      }
+    })
+  } catch { return [] }
+}
+async function inversa(lat, lon) {
+  try { const x = await osm(`https://nominatim.openstreetmap.org/reverse?format=jsonv2&addressdetails=1&accept-language=es&lat=${lat}&lon=${lon}`); return x?.address ? deOSM({ ...x, lat, lon }) : null } catch { return null }
+}
+/**
+ * Busca la dirección con varias formas (tal cual, sin abreviaturas, sin colonia) y dos buscadores;
+ * si nada da con la calle, cae a colonia o municipio y lo marca como aproximado.
+ * También acepta coordenadas o una liga de Google Maps (lo más preciso).
+ */
 export async function ubicar(direccion) {
-  let l = await buscarOSM(direccion)
-  let aprox = false
-  if (!l.length) {
-    const partes = String(direccion).split(',').map(x => x.trim()).filter(Boolean)
+  const marca = l => l.map(o => ({ ...o, aprox: PRECISION[o.precision] < 3 }))
+  const c = coordenadasDe(direccion)
+  if (c) { const r = await inversa(c.lat, c.lon); return marca([{ ...(r || {}), ...c, nombre: r?.nombre || `${c.lat}, ${c.lon}`, precision: 'exacta' }]) }
+  const partes = s => s.split(',').map(x => x.trim()).filter(Boolean)
+  const norm = normalizarDireccion(direccion)
+  const np = partes(norm)
+  const variantes = [...new Set([direccion.trim(), norm, np.length >= 4 ? [np[0], ...np.slice(-2)].join(', ') : ''].filter(Boolean))]
+  let todas = []
+  const buenas = () => todas.filter(o => PRECISION[o.precision] >= 3)
+  for (const v of variantes) { todas.push(...await buscarOSM(v)); if (buenas().length) break }
+  if (!buenas().length) todas.push(...await buscarPhoton(norm))
+  if (!buenas().length && !todas.length) {
     for (const n of [3, 2]) {
-      if (partes.length <= n - 1) continue
-      await new Promise(r => setTimeout(r, 1100)) // una consulta por segundo (regla de OpenStreetMap)
-      l = await buscarOSM(partes.slice(-n).join(', '))
-      if (l.length) { aprox = true; break }
+      if (np.length <= n - 1) continue
+      const l = await buscarOSM(np.slice(-n).join(', '))
+      if (l.length) { todas.push(...l.map(o => ({ ...o, precision: PRECISION[o.precision] > 2 ? 'colonia' : o.precision }))); break }
     }
   }
-  return l.map(x => ({ aprox,
-    lat: +x.lat, lon: +x.lon, nombre: x.display_name,
-    municipio: x.address?.city || x.address?.town || x.address?.municipality || x.address?.county || x.address?.village || '',
-    estado: x.address?.state || '',
-  }))
+  // únicas (a menos de ~50 m son la misma) y de la más precisa a la menos
+  const vistas = []
+  for (const o of todas.sort((a, b) => PRECISION[b.precision] - PRECISION[a.precision])) if (!vistas.some(v => Math.abs(v.lat - o.lat) < 0.0005 && Math.abs(v.lon - o.lon) < 0.0005)) vistas.push(o)
+  return marca(vistas.slice(0, 6))
+}
+
+/** Elevación del predio (modelo de terreno SRTM ~30 m). La de NASA es el promedio de su celda y puede errar cientos de metros. */
+async function elevacionSitio(lat, lon) {
+  try {
+    const r = await fetch(`https://api.open-elevation.com/api/v1/lookup?locations=${lat},${lon}`, { signal: AbortSignal.timeout(10000) })
+    if (!r.ok) return null
+    const v = (await r.json())?.results?.[0]?.elevation
+    return v == null ? null : Math.round(v)
+  } catch { return null }
 }
 
 // ── Datos públicos ──────────────────────────────────────────────────────────
@@ -125,8 +202,10 @@ async function sismos(lat, lon) {
 
 /** Corre la evaluación automática de un punto. */
 export async function evaluarPunto(lat, lon, escenario = 'SSP2-4.5') {
-  const [cam, s] = await Promise.all([cambio(escenario).catch(() => ({})), sismos(lat, lon).catch(() => null)])
+  const [cam, s, elev] = await Promise.all([cambio(escenario).catch(() => ({})), sismos(lat, lon).catch(() => null), elevacionSitio(lat, lon)])
   const c = await clima(lat, lon, cam.txx?.delta || 0, cam.tnn?.delta || 0)
+  c.elevacionCelda = c.elevacion
+  if (elev != null) { c.elevacion = elev; c.elevacionFuente = 'predio' }
   return { clima: c, cambio: cam, sismos150km: s, escenario, fecha: new Date().toISOString() }
 }
 
@@ -136,12 +215,13 @@ export function filasPeligros(auto, revision = {}) {
   const c = auto?.clima, cam = auto?.cambio || {}
   const futuro = (k, obs) => (cam[k] && obs != null ? Math.max(0, obs + cam[k].delta) : null)
   const elevBaja = c?.elevacion != null && c.elevacion < 50
+  const cambioRel = (obs, fut) => (fut == null || obs == null ? 0 : (fut - obs) / Math.max(obs, 1)) // cuánto empeora a futuro
   const reglas = {
-    calor: () => { const f = c.futuro?.dTx ? c.futuro.hd35 : null; return { obs: `${num(c.hd35)} días/año ≥ 35 °C · máx. anual ${num(c.txx)} °C`, proy: f != null ? `${num(f)} días/año ≥ 35 °C · máx. anual ${num(c.txx + c.futuro.dTx)} °C (+${num(c.futuro.dTx)} °C)` : '—', nivel: Math.max(c.hd35, f ?? 0) >= 30 ? 3 : Math.max(c.hd35, f ?? 0) >= 5 ? 2 : 1 } },
-    frio: () => { const f = c.futuro?.dTn ? c.futuro.fd : null; return { obs: `${num(c.fd)} días/año con mínima < 0 °C`, proy: f != null ? `${num(f)} días/año (+${num(c.futuro.dTn)} °C en la mínima)` : '—', nivel: c.fd >= 20 ? 3 : c.fd >= 3 ? 2 : 1 } },
-    sequia: () => { const f = futuro('cdd', c.cdd); return { obs: `${num(c.prec, 0)} mm/año · ${num(c.cdd, 0)} días secos seguidos (máx. anual)`, proy: f != null ? `${num(f, 0)} días secos seguidos` : '—', nivel: c.prec < 500 || c.cdd >= 90 ? 3 : c.prec < 800 || c.cdd >= 60 ? 2 : 1 } },
-    lluvia: () => { const f = cam.rx1day ? c.rx1day * (cam.rx1day.razon || 1) : null; return { obs: `${num(c.rx1day, 0)} mm máx. en un día (promedio anual) · ${num(c.r50)} días/año ≥ 50 mm`, proy: f != null ? `${num(f, 0)} mm máx. en un día` : '—', nivel: c.r50 >= 2 || c.rx1day >= 80 ? 3 : c.r50 >= 0.5 || c.rx1day >= 50 ? 2 : 1 } },
-    inundacion: () => { const l = reglas.lluvia(); return { obs: `Por lluvia: ${l.obs}`, proy: l.proy, nivel: l.nivel, revisar: 'Confirmar con el Atlas Nacional de Riesgos (zonas inundables) y la topografía del predio' } },
+    calor: () => { const f = c.futuro?.dTx ? c.futuro.hd35 : null; return { obs: `${num(c.hd35)} días/año ≥ 35 °C · máx. anual ${num(c.txx)} °C`, proy: f != null ? `${num(f)} días/año ≥ 35 °C · máx. anual ${num(c.txx + c.futuro.dTx)} °C (+${num(c.futuro.dTx)} °C)` : '—', nivel: Math.max(c.hd35, f ?? 0) >= 30 ? 3 : Math.max(c.hd35, f ?? 0) >= 5 ? 2 : 1, tend: cambioRel(c.hd35, f) } },
+    frio: () => { const f = c.futuro?.dTn ? c.futuro.fd : null; return { obs: `${num(c.fd)} días/año con mínima < 0 °C`, proy: f != null ? `${num(f)} días/año (+${num(c.futuro.dTn)} °C en la mínima)` : '—', nivel: c.fd >= 20 ? 3 : c.fd >= 3 ? 2 : 1, tend: cambioRel(c.fd, f) } },
+    sequia: () => { const f = futuro('cdd', c.cdd); return { obs: `${num(c.prec, 0)} mm/año · ${num(c.cdd, 0)} días secos seguidos (máx. anual)`, proy: f != null ? `${num(f, 0)} días secos seguidos` : '—', nivel: c.prec < 500 || c.cdd >= 90 ? 3 : c.prec < 800 || c.cdd >= 60 ? 2 : 1, tend: cambioRel(c.cdd, f) } },
+    lluvia: () => { const f = cam.rx1day ? c.rx1day * (cam.rx1day.razon || 1) : null; return { obs: `${num(c.rx1day, 0)} mm máx. en un día (promedio anual) · ${num(c.r50)} días/año ≥ 50 mm`, proy: f != null ? `${num(f, 0)} mm máx. en un día` : '—', nivel: c.r50 >= 2 || c.rx1day >= 80 ? 3 : c.r50 >= 0.5 || c.rx1day >= 50 ? 2 : 1, tend: cambioRel(c.rx1day, f) } },
+    inundacion: () => { const l = reglas.lluvia(); return { obs: `Por lluvia: ${l.obs}`, proy: l.proy, nivel: l.nivel, tend: l.tend, revisar: 'Confirmar con el Atlas Nacional de Riesgos (zonas inundables) y la topografía del predio' } },
     viento: () => ({ obs: `${num(c.viento)} días/año con viento ≥ 17 m/s (promedio de la celda, subestima ráfagas)`, proy: 'Sin proyección confiable', nivel: c.viento >= 5 ? 3 : c.viento >= 1 ? 2 : 1, revisar: 'Revisar zona de huracanes y la NTC/CFE de viento del sitio' }),
     nieve: () => ({ obs: `${num(c.nieve)} días/año con precipitación y máxima < 2 °C`, proy: 'Tiende a bajar con el calentamiento', nivel: c.nieve >= 5 ? 3 : c.nieve >= 1 ? 2 : 1 }),
     nivelmar: () => (elevBaja ? { obs: `Elevación ${num(c.elevacion, 0)} m`, proy: '—', nivel: null, revisar: 'Zona baja: verificar distancia a la costa y escenarios de aumento del nivel del mar' } : { obs: `Elevación ${num(c.elevacion, 0)} m (más de 50 m)`, proy: '—', nivel: 1 }),
@@ -166,15 +246,15 @@ export function filasPeligros(auto, revision = {}) {
       ...p, observado: a.obs, proyectado: a.proy, nivelAuto: a.nivel, nivel, revisar: a.revisar || '',
       exposicion: E, sensibilidad: S, capacidad: A, vulnerabilidad: vuln,
       riesgo, riesgoTxt: riesgo == null ? 'Por revisar' : riesgo >= 6 ? 'Alto' : riesgo >= 3 ? 'Medio' : 'Bajo',
-      prioritario: !!r.prioritario, nota: r.nota || '', ajustado: !!r.nivel,
+      tendencia: a.tend || 0, prioritario: !!r.prioritario, nota: r.nota || '', ajustado: !!r.nivel,
     }
   })
 }
 export const nivelTxt = n => (n ? lvl(n) : 'Por revisar')
 
-/** Los dos de mayor riesgo, como sugerencia de peligros prioritarios. */
+/** Los dos de mayor riesgo, como sugerencia de peligros prioritarios; en empate, el que más empeora a futuro. */
 export function sugerirPrioritarios(filas) {
-  return [...filas].filter(f => f.riesgo != null).sort((a, b) => b.riesgo - a.riesgo || (b.nivel || 0) - (a.nivel || 0)).slice(0, 2).map(f => f.id)
+  return [...filas].filter(f => f.riesgo != null).sort((a, b) => b.riesgo - a.riesgo || b.tendencia - a.tendencia || (b.nivel || 0) - (a.nivel || 0)).slice(0, 2).map(f => f.id)
 }
 
 // ── IPp3: carbono operativo indicativo (la proyección oficial a 25 años la entrega USGBC) ──
