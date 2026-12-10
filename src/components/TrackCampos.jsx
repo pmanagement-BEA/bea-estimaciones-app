@@ -81,17 +81,17 @@ export function SelectorActividad({ ops, valor, alCambiar }) {
     <select value={valor} onChange={e => alCambiar(e.target.value)} aria-label="Concepto o actividad">
       <option value="">— Concepto o actividad —</option>
       {ops.conceptos.length > 0 && (
-        <optgroup label="Conceptos de la estimación">
+        <optgroup label="Conceptos de la estimación · horas directas">
           {ops.conceptos.map(c => <option key={c.id} value={`c:${c.id}`}>{c.key} {c.description}{ops.estados?.[c.id] ? ` · ${etiquetaEstado(ops.estados[c.id])}` : ''}</option>)}
         </optgroup>
       )}
       {ops.generales?.length > 0 && (
-        <optgroup label="Actividades generales">
+        <optgroup label="Actividades generales · horas indirectas">
           {ops.generales.map(g => <option key={g.valor} value={g.valor}>{g.nombre}</option>)}
         </optgroup>
       )}
       {ops.actividades.length > 0 && (
-        <optgroup label="Otras actividades del proyecto (Toggl)">
+        <optgroup label="Otras actividades del proyecto (Toggl) · horas indirectas">
           {ops.actividades.map(a => <option key={a.id} value={`a:${a.id}`}>{limpio(a.nombre)}</option>)}
         </optgroup>
       )}

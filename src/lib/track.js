@@ -75,7 +75,8 @@ const dos = n => String(n).padStart(2, '0')
 export const reloj = ms => { const t = Math.floor(ms / 1000); return `${dos(Math.floor(t / 3600))}:${dos(Math.floor(t / 60) % 60)}:${dos(t % 60)}` }
 
 /** Proyectos internos de BEA (000-BEA, 003-PMO, …): cuentan como horas indirectas. */
-export const esIndirecto = p => !p || /^00\d/.test(p.nombre || '') || /^0\d\d[\s-]/.test(p.nombre || '')
+// Indirecto: sin proyecto, claves 000–099 (internos de BEA) o proyecto de Toggl sin clave de 3 dígitos
+export const esIndirecto = p => !p || /^00\d/.test(p.nombre || '') || /^0\d\d[\s-]/.test(p.nombre || '') || !/^\d{3}/.test(String(p.nombre || '').trim())
 
 /** Interpreta "1:30", "1.5", "90m", "2h" → milisegundos. */
 export function leerDuracion(txt) {
