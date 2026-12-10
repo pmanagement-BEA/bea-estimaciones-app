@@ -3,6 +3,7 @@
 // Track (horas: histórico de Toggl + registros nuevos) y el directorio (área de cada persona).
 import { supabase } from './supabase'
 import { todas, cargarHistorico, cargarRegistros, duracionMs, mesDe, esIndirecto, H } from './track'
+import { ligar } from './mapeoActividades.js'
 import { AREAS, estimationSummary, projectRates, disciplineSubtotal } from '../utils/calculations.js'
 import { prepararProyecto, estimadoPorMes, estimadoPorConcepto, conceptosPorEstimar, responsables, nombreCorto, sumarMeses, mesIso } from './proyecciones.js'
 import { mesDelPeriodo } from '../utils/cierre.js'
@@ -96,7 +97,7 @@ export function calcularDesempeno(datos, hoy = new Date()) {
   const gente = {}
   const horasProyMes = {} // tpId → { mes: h }
   const sinConcepto = [] // registros del mes en proyectos facturables sin concepto del contrato
-  function sumarHoras(email, nombre, tpId, m, h) {
+  function sumarHoras(email, nombre, tpId, m, h, indirecta = false) {
     if (!(h > 0)) return
     const d = persona(email, nombre)
     const clave = lower(d?.email || email) || 'n:' + (norm(nombre) || 'sin-identificar')
@@ -104,7 +105,7 @@ export function calcularDesempeno(datos, hoy = new Date()) {
     const mm = (g.meses[m] ||= { total: 0, indirectas: 0, porProyecto: {} })
     const tp = tpPorId.get(String(tpId))
     mm.total += h
-    if (esIndirecto(tp)) mm.indirectas += h
+    if (indirecta || esIndirecto(tp)) mm.indirectas += h
     mm.porProyecto[tpId] = (mm.porProyecto[tpId] || 0) + h
     ;((horasProyMes[tpId] ||= {})[m] = (horasProyMes[tpId][m] || 0) + h)
   }
@@ -112,11 +113,39 @@ export function calcularDesempeno(datos, hoy = new Date()) {
   const horasAppPorTp = {}
   for (const r of registros) {
     const h = duracionMs(r) / H
-    sumarHoras(r.email, '', r.proyecto_id, mesDe(r), h)
+    // En Track solo es directa la hora registrada a un concepto de la estimación; una actividad general u otra actividad es indirecta
+    sumarHoras(r.email, '', r.proyecto_id, mesDe(r), h, !!r.actividad_id && !r.concepto_id)
     horasAppPorTp[r.proyecto_id] = (horasAppPorTp[r.proyecto_id] || 0) + h
     const tp = tpPorId.get(String(r.proyecto_id))
     // Sin concepto: ni concepto del contrato ni actividad (las generales como reuniones o traslados sí cuentan como capturadas)
     if (mesDe(r) === mes && tp?.project_id && !r.concepto_id && !r.actividad_id && !esIndirecto(tp)) sinConcepto.push(r)
+  }
+
+  // Toggl por actividad: en un proyecto con contrato, la actividad que no se liga a un concepto de la estimación es indirecta
+  // (se resta como indirecta de las horas del proyecto que ya vienen del histórico mensual)
+  {
+    const porProyecto = new Map()
+    for (const a of datos.historicoAct || []) {
+      const tp = tpPorId.get(String(a.track_actividades?.proyecto_id))
+      if (!tp?.project_id || esIndirecto(tp)) continue
+      const l = porProyecto.get(tp.project_id) || []; l.push(a); porProyecto.set(tp.project_id, l)
+    }
+    for (const [pid, filas] of porProyecto) {
+      const p = projects.find(x => x.id === pid); if (!p) continue
+      const acts = [...new Map(filas.map(f => [Number(f.actividad_id), { id: Number(f.actividad_id), nombre: f.track_actividades?.nombre || '' }])).values()]
+      let info
+      try { info = ligar(p, acts, [], (datos.overrides || []).filter(o => o.project_id === pid)).actividades } catch { continue }
+      for (const f of filas) {
+        const x = info.get(Number(f.actividad_id))
+        const ligada = x && x.grupo.length > 0 && x.metodo !== 'sin' && x.metodo !== 'ignorada'
+        if (ligada) continue
+        const h = (+f.segundos || 0) / 3600
+        const d = persona(f.email, '')
+        const clave = lower(d?.email || f.email)
+        const mm = gente[clave]?.meses?.[f.mes]
+        if (mm) mm.indirectas = Math.min(mm.total, mm.indirectas + h)
+      }
+    }
   }
 
   // ── Proyectos de la app
