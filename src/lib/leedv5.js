@@ -7,7 +7,15 @@ import { supabase } from './supabase'
 
 export const FESEN = { valor: 0.444, unidad: 'tCO2e/MWh', fuente: 'Factor de Emisión del Sistema Eléctrico Nacional 2024 (SEMARNAT/CRE), vigente', url: 'https://www.gob.mx/cms/uploads/attachment/file/981194/aviso_fesen_2024.pdf' }
 export const ESCENARIOS = { 'SSP2-4.5': 'ssp245', 'SSP5-8.5': 'ssp585' }
+// Horizonte de la proyección según la vida útil del edificio (columna horizonte = año central)
+export const HORIZONTES = {
+  2050: { per: '2040-2059', txt: '2040–2059', vida: 'Vida útil hasta 30 años' },
+  2070: { per: '2060-2079', txt: '2060–2079', vida: 'Vida útil de 30 a 50 años' },
+  2090: { per: '2080-2099', txt: '2080–2099', vida: 'Vida útil de más de 50 años' },
+}
+export const horizonteDe = h => HORIZONTES[h] || HORIZONTES[2050]
 const NIVELES = ['Bajo', 'Medio', 'Alto']
+export const MESES = ['Ene', 'Feb', 'Mar', 'Abr', 'May', 'Jun', 'Jul', 'Ago', 'Sep', 'Oct', 'Nov', 'Dic']
 const lvl = n => NIVELES[Math.max(0, Math.min(2, n - 1))]
 const num = (v, d = 1) => (v == null || Number.isNaN(v) ? '—' : (+v).toLocaleString('es-MX', { maximumFractionDigits: d }))
 
@@ -159,17 +167,22 @@ async function elevacionSitio(lat, lon) {
 
 // ── Datos públicos ──────────────────────────────────────────────────────────
 async function clima(lat, lon, dTx = 0, dTn = 0) {
-  const url = `https://power.larc.nasa.gov/api/temporal/daily/point?parameters=T2M_MAX,T2M_MIN,PRECTOTCORR,WS10M_MAX&community=RE&longitude=${lon}&latitude=${lat}&start=19950101&end=20241231&format=JSON`
+  const url = `https://power.larc.nasa.gov/api/temporal/daily/point?parameters=T2M_MAX,T2M_MIN,PRECTOTCORR,WS10M_MAX,TOA_SW_DWN&community=RE&longitude=${lon}&latitude=${lat}&start=19950101&end=20241231&format=JSON`
   const r = await fetch(url)
   if (!r.ok) throw new Error('NASA POWER no respondió')
   const d = await r.json()
   const p = d.properties.parameter
   const dias = Object.keys(p.T2M_MAX)
   const años = {}
+  const mes = Array.from({ length: 12 }, () => ({ lluvia: 0, eto: 0, dias: 0, dlluvia: 0 }))
   for (const k of dias) {
     const a = k.slice(0, 4)
     const tx = p.T2M_MAX[k], tn = p.T2M_MIN[k], pr = p.PRECTOTCORR[k], ws = p.WS10M_MAX[k]
     if ([tx, tn, pr, ws].some(v => v == null || v <= -900)) continue
+    // Agua: lluvia y evapotranspiración de referencia (Hargreaves; radiación extraterrestre de NASA en kWh/m²/día)
+    const ra = p.TOA_SW_DWN?.[k], m = mes[+k.slice(4, 6) - 1]
+    m.dias++; m.lluvia += pr; if (pr >= 1) m.dlluvia++
+    if (ra != null && ra > -900) m.eto += 0.0023 * ra * 3.6 * 0.408 * ((tx + tn) / 2 + 17.8) * Math.sqrt(Math.max(0, tx - tn))
     const y = (años[a] ||= { hd35: 0, fd: 0, prec: 0, rx1day: 0, r50: 0, viento: 0, nieve: 0, seco: 0, cdd: 0, txx: -99, hd35f: 0, fdf: 0 })
     if (tx >= 35) y.hd35++
     if (tn < 0) y.fd++
@@ -192,14 +205,21 @@ async function clima(lat, lon, dTx = 0, dTn = 0) {
     hd35: prom('hd35'), fd: prom('fd'), prec: prom('prec'), rx1day: prom('rx1day'), r50: prom('r50'),
     viento: prom('viento'), nieve: prom('nieve'), cdd: prom('cdd'), txx: prom('txx'),
     futuro: { hd35: prom('hd35f'), fd: prom('fdf'), dTx, dTn },
+    agua: (() => {
+      const n = lista.length || 1
+      const meses = mes.map(x => ({ lluvia: x.lluvia / n, eto: x.eto / n, diasLluvia: x.dlluvia / n }))
+      return { meses, lluviaAnual: meses.reduce((t, x) => t + x.lluvia, 0), etoAnual: meses.reduce((t, x) => t + x.eto, 0), diasLluvia: meses.reduce((t, x) => t + x.diasLluvia, 0) }
+    })(),
   }
 }
 
 // Cambio proyectado (Banco Mundial CCKP, CMIP6, mediana del ensamble, nivel país): 2040–2059 contra 1995–2014
 const cacheCambio = {}
-async function cambio(escenario) {
+async function cambio(escenario, horizonte = 2050) {
   const ssp = ESCENARIOS[escenario] || 'ssp245'
-  if (cacheCambio[ssp]) return cacheCambio[ssp]
+  const per = horizonteDe(horizonte).per
+  const clave = `${ssp}|${per}`
+  if (cacheCambio[clave]) return cacheCambio[clave]
   const base = 'https://cckpapi.worldbank.org/cckp/v1/cmip6-x0.25_climatology'
   const traer = async (v, per) => {
     const r = await fetch(`${base}_${v}_climatology_annual_${per}_ensemble_all_mean/MEX?_format=json`)
@@ -210,10 +230,10 @@ async function cambio(escenario) {
   const vars = ['hd35', 'fd', 'txx', 'tnn', 'cdd', 'rx1day', 'r50mm']
   const out = {}
   await Promise.all(vars.map(async v => {
-    const [h, f] = await Promise.all([traer(v, '1995-2014_median_historical'), traer(v, `2040-2059_median_${ssp}`)])
+    const [h, f] = await Promise.all([traer(v, '1995-2014_median_historical'), traer(v, `${per}_median_${ssp}`)])
     out[v] = h != null && f != null ? { hist: h, fut: f, delta: f - h, razon: h ? f / h : null } : null
   }))
-  cacheCambio[ssp] = out
+  cacheCambio[clave] = out
   return out
 }
 
@@ -223,13 +243,93 @@ async function sismos(lat, lon) {
   return (await r.json()).count
 }
 
+// ── Servicios y transporte cercanos (OpenStreetMap, Overpass) ──────────────────
+// Clasificados en los tipos de uso de LEED (usos diversos) y paradas de transporte. Distancia en línea recta: es un tamizado.
+export const USOS = [
+  { id: 'alimentos', nombre: 'Abasto de alimentos', t: x => ['supermarket', 'convenience', 'greengrocer', 'bakery', 'butcher'].includes(x.shop) || x.amenity === 'marketplace' },
+  { id: 'comercio', nombre: 'Comercio de servicio a la comunidad', t: x => !!x.shop || x.amenity === 'pharmacy' },
+  { id: 'servicios', nombre: 'Servicios', t: x => ['bank', 'atm', 'restaurant', 'cafe', 'fast_food', 'bar', 'post_office', 'fuel', 'car_wash', 'veterinary'].includes(x.amenity) },
+  { id: 'civicos', nombre: 'Cívicos y comunitarios', t: x => ['townhall', 'community_centre', 'police', 'fire_station', 'library', 'place_of_worship', 'social_facility', 'clinic', 'hospital', 'doctors', 'dentist', 'kindergarten', 'childcare', 'courthouse'].includes(x.amenity) },
+  { id: 'recreacion', nombre: 'Recreación, educación y salud', t: x => ['park', 'fitness_centre', 'sports_centre', 'playground'].includes(x.leisure) || ['school', 'university', 'college', 'theatre', 'cinema'].includes(x.amenity) },
+]
+const esTransporte = x => x.highway === 'bus_stop' || ['platform', 'station', 'stop_position'].includes(x.public_transport) || ['station', 'tram_stop', 'halt', 'subway_entrance'].includes(x.railway)
+const metros = (a, b, c, d) => Math.round(Math.hypot((a - c) * 111320, (b - d) * 111320 * Math.cos(a * Math.PI / 180)))
+async function servicios(lat, lon) {
+  const q = `[out:json][timeout:40];(nwr(around:800,${lat},${lon})[amenity];nwr(around:800,${lat},${lon})[shop];nwr(around:800,${lat},${lon})[leisure~"park|fitness_centre|sports_centre|playground"];nwr(around:800,${lat},${lon})[highway=bus_stop];nwr(around:800,${lat},${lon})[public_transport];nwr(around:800,${lat},${lon})[railway~"station|tram_stop|halt|subway_entrance"];);out center tags;`
+  for (const srv of ['https://overpass-api.de/api/interpreter', 'https://overpass.kumi.systems/api/interpreter']) {
+    try {
+      const r = await fetch(srv, { method: 'POST', body: 'data=' + encodeURIComponent(q), signal: AbortSignal.timeout(60000) })
+      if (!r.ok) continue
+      const d = await r.json()
+      const lugares = [], transporte = []
+      for (const e of d.elements || []) {
+        const x = e.tags || {}, la = e.lat ?? e.center?.lat, lo = e.lon ?? e.center?.lon
+        if (la == null) continue
+        const dist = metros(lat, lon, la, lo)
+        if (esTransporte(x)) { transporte.push({ nombre: x.name || (x.railway ? 'Estación' : 'Parada'), tipo: x.railway || x.highway || x.public_transport, dist }); continue }
+        const u = USOS.find(k => k.t(x))
+        if (u && x.name) lugares.push({ nombre: x.name, uso: u.id, tipo: x.shop || x.amenity || x.leisure, dist })
+      }
+      // un lugar por nombre y uso (los edificios y sus nodos repiten)
+      const unicos = Object.values(Object.fromEntries(lugares.sort((a, b) => b.dist - a.dist).map(l => [`${l.uso}|${l.nombre.toLowerCase()}`, l]))).sort((a, b) => a.dist - b.dist)
+      const paradas = Object.values(Object.fromEntries(transporte.sort((a, b) => b.dist - a.dist).map(l => [l.nombre.toLowerCase(), l]))).sort((a, b) => a.dist - b.dist)
+      const porUso = Object.fromEntries(USOS.map(u => [u.id, unicos.filter(l => l.uso === u.id).length]))
+      return { radio: 800, fecha: new Date().toISOString(), porUso, usosConLugar: USOS.filter(u => porUso[u.id] > 0).length, lugares: unicos.slice(0, 80), total: unicos.length,
+        paradas: paradas.slice(0, 40), paradas400: paradas.filter(x => x.dist <= 400).length, rieles800: paradas.filter(x => /station|tram|halt|subway/.test(x.tipo)).length }
+    } catch { /* siguiente servidor */ }
+  }
+  return null
+}
+
 /** Corre la evaluación automática de un punto. */
-export async function evaluarPunto(lat, lon, escenario = 'SSP2-4.5') {
-  const [cam, s, elev] = await Promise.all([cambio(escenario).catch(() => ({})), sismos(lat, lon).catch(() => null), elevacionSitio(lat, lon)])
+export async function evaluarPunto(lat, lon, escenario = 'SSP2-4.5', horizonte = 2050) {
+  const [cam, s, elev, serv] = await Promise.all([cambio(escenario, horizonte).catch(() => ({})), sismos(lat, lon).catch(() => null), elevacionSitio(lat, lon), servicios(lat, lon).catch(() => null)])
   const c = await clima(lat, lon, cam.txx?.delta || 0, cam.tnn?.delta || 0)
   c.elevacionCelda = c.elevacion
   if (elev != null) { c.elevacion = elev; c.elevacionFuente = 'predio' }
-  return { clima: c, cambio: cam, sismos150km: s, escenario, fecha: new Date().toISOString() }
+  return { clima: c, cambio: cam, sismos150km: s, servicios: serv, escenario, horizonte: +horizonte || 2050, fecha: new Date().toISOString() }
+}
+
+// ── Modo detallado: 8 preguntas del edificio → exposición, sensibilidad y capacidad adaptativa por peligro ──
+// Todas opcionales; si no se contestan se usa el valor por defecto (Media) y queda marcado como supuesto.
+export const CUESTIONARIO = [
+  { id: 'equipos', txt: 'Ubicación de equipos críticos (eléctricos y mecánicos)', op: [[3, 'Sótano'], [2, 'Planta baja'], [1, 'Azotea o nivel elevado']] },
+  { id: 'piso', txt: 'Nivel de piso terminado respecto a la calle', op: [[3, 'Debajo del nivel de calle'], [2, 'Al nivel de calle'], [1, 'Elevado más de 50 cm']] },
+  { id: 'energia', txt: 'Respaldo eléctrico', op: [[1, 'Ninguno'], [2, 'Planta parcial (cargas críticas)'], [3, 'Planta al 100% o más de 72 h']] },
+  { id: 'aguaRes', txt: 'Reserva de agua (cisterna)', op: [[1, 'Menos de 1 día'], [2, 'De 1 a 3 días'], [3, 'Más de 3 días']] },
+  { id: 'ocupacion', txt: 'Tipo de ocupación', op: [[1, 'Baja (bodega, industria)'], [2, 'Media (oficina, comercio)'], [3, 'Alta o vulnerable (hospital, escuela, vivienda, hotel)']] },
+  { id: 'envolvente', txt: 'Envolvente', op: [[3, 'Ligera, sin aislamiento'], [2, 'Estándar'], [1, 'Alto desempeño (aislada, vidrio de control solar)']] },
+  { id: 'estructura', txt: 'Diseño estructural', op: [[3, 'Reglamento anterior o sin memoria'], [2, 'Reglamento vigente'], [1, 'Con margen sobre el reglamento (sismo y viento)']] },
+  { id: 'pasiva', txt: 'Supervivencia pasiva (ventilación natural, sombreado, luz natural)', op: [[1, 'No'], [2, 'Parcial'], [3, 'Sí']] },
+]
+const prom2 = (...v) => { const x = v.filter(n => n != null); return x.length ? Math.round(x.reduce((a, b) => a + b, 0) / x.length) : null }
+// Para cada peligro: qué preguntas definen exposición (E), sensibilidad (S) y capacidad adaptativa (A)
+const RUBRICA = {
+  calor: { S: ['envolvente', 'ocupacion'], A: ['energia', 'pasiva'] },
+  frio: { S: ['envolvente', 'ocupacion'], A: ['energia', 'pasiva'] },
+  sequia: { S: ['ocupacion'], A: ['aguaRes'] },
+  inundacion: { E: ['piso', 'equipos'], S: ['ocupacion'], A: ['energia', 'aguaRes'] },
+  lluvia: { E: ['piso', 'equipos'], S: ['envolvente'], A: ['energia'] },
+  nivelmar: { E: ['piso', 'equipos'], S: ['ocupacion'], A: ['energia'] },
+  marejada: { E: ['piso', 'equipos'], S: ['ocupacion'], A: ['energia'] },
+  tsunami: { E: ['piso', 'equipos'], S: ['ocupacion'], A: ['energia'] },
+  viento: { S: ['estructura', 'envolvente'], A: ['energia'] },
+  tornado: { S: ['estructura', 'envolvente'], A: ['energia'] },
+  granizo: { S: ['envolvente'], A: ['energia'] },
+  nieve: { S: ['estructura'], A: ['energia'] },
+  sismo: { S: ['estructura', 'ocupacion'], A: ['energia', 'aguaRes'] },
+  deslizamiento: { S: ['estructura'], A: ['energia'] },
+  humo: { S: ['ocupacion', 'envolvente'], A: ['pasiva'] },
+  incendio: { S: ['ocupacion', 'estructura'], A: ['aguaRes', 'energia'] },
+}
+function derivar(id, resp = {}) {
+  const r = RUBRICA[id] || {}, out = {}, notas = []
+  for (const k of ['E', 'S', 'A']) {
+    const ps = (r[k] || []).filter(q => resp[q])
+    const v = prom2(...ps.map(q => +resp[q]))
+    if (v != null) { out[k] = v; notas.push(`${k === 'E' ? 'Exposición' : k === 'S' ? 'Sensibilidad' : 'Capacidad'} por ${ps.map(q => CUESTIONARIO.find(c => c.id === q).txt.split(' (')[0].toLowerCase()).join(' y ')}`) }
+  }
+  return { ...out, nota: notas.join('; ') }
 }
 
 // ── Peligros: nivel automático (o "revisar") con su dato observado y proyectado ──
@@ -261,7 +361,8 @@ export function filasPeligros(auto, revision = {}) {
     const a = c ? (reglas[p.id] ? reglas[p.id]() : { obs: '—', proy: '—', nivel: null }) : { obs: '—', proy: '—', nivel: null }
     const r = revision[p.id] || {}
     const nivel = r.nivel || a.nivel || null
-    const E = r.exposicion || 2, S = r.sensibilidad || 2, A = r.capacidad || 2
+    const d = derivar(p.id, revision._cuestionario)
+    const E = r.exposicion || d.E || 2, S = r.sensibilidad || d.S || 2, A = r.capacidad || d.A || 2
     const vulnScore = E + S - A // -1..5
     const vuln = vulnScore >= 4 ? 3 : vulnScore >= 2 ? 2 : 1
     const riesgo = nivel ? nivel * vuln : null
@@ -269,7 +370,7 @@ export function filasPeligros(auto, revision = {}) {
       ...p, observado: a.obs, proyectado: a.proy, nivelAuto: a.nivel, nivel, revisar: a.revisar || '',
       exposicion: E, sensibilidad: S, capacidad: A, vulnerabilidad: vuln,
       riesgo, riesgoTxt: riesgo == null ? 'Por revisar' : riesgo >= 6 ? 'Alto' : riesgo >= 3 ? 'Medio' : 'Bajo',
-      tendencia: a.tend || 0, prioritario: !!r.prioritario, nota: r.nota || '', ajustado: !!r.nivel,
+      tendencia: a.tend || 0, derivacion: d.nota, esaSupuesto: !(r.exposicion || d.E) || !(r.sensibilidad || d.S) || !(r.capacidad || d.A), prioritario: !!r.prioritario, nota: r.nota || '', ajustado: !!r.nivel,
     }
   })
 }
@@ -288,6 +389,38 @@ export function carbono(cb = {}) {
   const refr = refKg * fuga * gwp / 1000             // tCO2e/año por fugas
   const anual = elec + comb + refr
   return { elec, comb, refr, anual, veinticinco: anual * 25 }
+}
+
+// ── Brief de metodología y revisión: de dónde salió cada dato, qué se supuso y qué falta revisar ──
+export function brief(ev) {
+  const a = ev?.automatico, c = a?.clima, hz = horizonteDe(a?.horizonte || ev?.horizonte)
+  if (!a?.clima) return null
+  const filas = filasPeligros(a, ev.revision)
+  const prec = ev.revision?._precision
+  const fuentes = [
+    ['Clima observado', `NASA POWER, serie diaria ${c.periodo} del punto (celda de ~50 × 60 km)`],
+    ['Proyección', `Banco Mundial CCKP, CMIP6 mediana del ensamble, ${a.escenario}, ${hz.txt} contra 1995–2014, a nivel país`],
+    ['Elevación', c.elevacionFuente === 'predio' ? 'Modelo de terreno SRTM (Open-Elevation) en el punto' : 'Promedio de la celda de NASA (no se obtuvo la del predio)'],
+    ['Sismos', 'USGS, sismos M ≥ 5 a menos de 150 km desde 1970'],
+    ['Servicios y transporte', a.servicios ? `OpenStreetMap (Overpass), ${a.servicios.radio} m en línea recta, consultado ${new Date(a.servicios.fecha).toLocaleDateString('es-MX')}` : 'No disponible en esta evaluación'],
+    ['Agua', 'NASA POWER: lluvia diaria y evapotranspiración de referencia (Hargreaves)'],
+    ['Factor de la red', `${FESEN.valor} ${FESEN.unidad}, ${FESEN.fuente}`],
+  ]
+  const supuestos = [
+    `Ubicación ${PRECISION_TXT[prec] || 'sin precisión registrada'}${ev.revision?._multisede ? '; proyecto con varias sedes, se evaluó la primera' : ''}`,
+    `Proyección ${hz.txt} (${hz.vida.toLowerCase()}); el cambio del país se suma a la serie diaria del sitio (método delta)`,
+    'Niveles automáticos con umbrales de BEA (p. ej. calor: 5 días/año ≥ 35 °C = Medio, 30 = Alto)',
+    filas.some(f => f.esaSupuesto) ? `Exposición, sensibilidad o capacidad adaptativa en "Media" por defecto en ${filas.filter(f => f.esaSupuesto).length} peligros (contestar el cuestionario del edificio)` : 'Exposición, sensibilidad y capacidad adaptativa del cuestionario del edificio o del equipo',
+    'Viento y lluvia promedian la celda: subestiman ráfagas, huracanes y tormentas locales',
+  ]
+  const pendientes = [
+    ...filas.filter(f => f.nivel == null).map(f => `${f.nombre}: ${f.revisar || 'sin dato automático'}`),
+    ...(PRECISION[prec] < 3 ? ['Capturar la dirección exacta o las coordenadas del predio'] : []),
+    ...(!filas.some(f => f.prioritario) ? ['Elegir al menos 2 peligros prioritarios'] : []),
+    ...IMPACTO.filter(k => !ev.impacto?.[k.id] && k.id !== 'otros').map(k => `IPp2 · ${k.nombre}: sin hallazgos capturados`),
+    ...(!(+ev.carbono?.kwh) ? ['IPp3: capturar consumos estimados de energía'] : []),
+  ]
+  return { fuentes, supuestos, pendientes }
 }
 
 // ── Guardado ────────────────────────────────────────────────────────────────
@@ -312,7 +445,7 @@ export async function exportarExcel(proyecto, ev, cargarExcelJS) {
   const r = wb.addWorksheet('Resumen')
   r.columns = [{ width: 34 }, { width: 70 }]
   ;[['Proyecto', proyecto.name], ['Dirección', ev.direccion], ['Municipio / estado', `${ev.municipio}, ${ev.estado}`], ['Coordenadas', `${ev.lat}, ${ev.lon}`],
-    ['Escenario de emisiones (IPCC)', ev.escenario], ['Vida útil / horizonte', String(ev.horizonte)], ['Evaluado', ev.evaluado_at ? new Date(ev.evaluado_at).toLocaleString('es-MX') : '—'],
+    ['Escenario de emisiones (IPCC)', ev.escenario], ['Vida útil / horizonte', `${horizonteDe(ev.horizonte).vida} · ${horizonteDe(ev.horizonte).txt}`], ['Evaluado', ev.evaluado_at ? new Date(ev.evaluado_at).toLocaleString('es-MX') : '—'],
     ['Peligros prioritarios', filas.filter(f => f.prioritario).map(f => f.nombre).join(', ') || '—'],
     ['Nota', 'Prellenado con datos públicos por BEApp. Todo lo marcado "Por revisar" lo debe confirmar el equipo antes de subirlo a LEED Online.'],
   ].forEach(x => r.addRow(x))
@@ -320,8 +453,8 @@ export async function exportarExcel(proyecto, ev, cargarExcelJS) {
 
   const p = wb.addWorksheet('IPp1 Resiliencia climática')
   p.columns = [{ width: 32 }, { width: 50 }, { width: 30 }, { width: 13 }, { width: 12 }, { width: 12 }, { width: 12 }, { width: 13 }, { width: 13 }, { width: 11 }, { width: 50 }]
-  cab(p, ['Peligro', `Observado (${ev.automatico?.clima?.periodo || '—'})`, `Proyectado 2040–2059 (${ev.escenario})`, 'Nivel de peligro', 'Exposición', 'Sensibilidad', 'Capacidad adaptativa', 'Vulnerabilidad', 'Riesgo', 'Prioritario', 'Qué revisar / notas'])
-  for (const f of filas) p.addRow([f.nombre, f.observado, f.proyectado, nivelTxt(f.nivel), lvl(f.exposicion), lvl(f.sensibilidad), lvl(f.capacidad), lvl(f.vulnerabilidad), f.riesgoTxt, f.prioritario ? 'Sí' : '', [f.revisar, f.nota].filter(Boolean).join(' · ')])
+  cab(p, ['Peligro', `Observado (${ev.automatico?.clima?.periodo || '—'})`, `Proyectado ${horizonteDe(ev.automatico?.horizonte || ev.horizonte).txt} (${ev.escenario})`, 'Nivel de peligro', 'Exposición', 'Sensibilidad', 'Capacidad adaptativa', 'Vulnerabilidad', 'Riesgo', 'Prioritario', 'Qué revisar / notas'])
+  for (const f of filas) p.addRow([f.nombre, f.observado, f.proyectado, nivelTxt(f.nivel), lvl(f.exposicion), lvl(f.sensibilidad), lvl(f.capacidad), lvl(f.vulnerabilidad), f.riesgoTxt, f.prioritario ? 'Sí' : '', [f.revisar, f.derivacion, f.nota].filter(Boolean).join(' · ')])
 
   const h = wb.addWorksheet('IPp2 Impacto humano')
   h.columns = [{ width: 34 }, { width: 100 }]
@@ -338,6 +471,38 @@ export async function exportarExcel(proyecto, ev, cargarExcelJS) {
     ['Emisiones por refrigerantes (tCO2e/año)', +cb.refr.toFixed(2), ''], ['Total operativo (tCO2e/año)', +cb.anual.toFixed(2), 'Indicativo; red sin descarbonización'],
     ['Total a 25 años (tCO2e)', +cb.veinticinco.toFixed(1), 'La proyección oficial a 25 años la entrega USGBC con EAp1, EAp5 y MRp2'],
   ].forEach(x => k.addRow(x))
+
+  const ag = ev.automatico?.clima?.agua
+  if (ag) {
+    const w = wb.addWorksheet('Agua del sitio')
+    w.columns = [{ width: 14 }, { width: 16 }, { width: 22 }, { width: 16 }]
+    cab(w, ['Mes', 'Lluvia (mm)', 'Evapotranspiración (mm)', 'Días con lluvia'])
+    MESES.forEach((m, i) => w.addRow([m, +ag.meses[i].lluvia.toFixed(1), +ag.meses[i].eto.toFixed(1), +ag.meses[i].diasLluvia.toFixed(1)]))
+    w.addRow(['Año', +ag.lluviaAnual.toFixed(0), +ag.etoAnual.toFixed(0), +ag.diasLluvia.toFixed(0)]).font = { bold: true }
+    const az = +ev.impacto?._azoteaM2 || 0
+    if (az) w.addRow(['Captación potencial de lluvia', `${(az * ag.lluviaAnual / 1000 * 0.8).toFixed(0)} m³/año`, `azotea ${az} m² × coeficiente 0.8`])
+  }
+  const sv = ev.automatico?.servicios
+  if (sv) {
+    const w = wb.addWorksheet('Servicios y transporte')
+    w.columns = [{ width: 44 }, { width: 34 }, { width: 18 }, { width: 12 }]
+    cab(w, ['Lugar', 'Tipo de uso LEED', 'Tipo OSM', 'Distancia (m)'])
+    for (const l of sv.lugares) w.addRow([l.nombre, USOS.find(u => u.id === l.uso)?.nombre, l.tipo, l.dist])
+    w.addRow([])
+    cab(w, ['Parada o estación', 'Tipo', '', 'Distancia (m)'])
+    for (const t of sv.paradas) w.addRow([t.nombre, t.tipo, '', t.dist])
+  }
+  const bf = brief(ev)
+  if (bf) {
+    const w = wb.addWorksheet('Brief de revisión')
+    w.columns = [{ width: 26 }, { width: 110 }]
+    cab(w, ['Fuentes', ''])
+    bf.fuentes.forEach(x => w.addRow(x))
+    cab(w, ['Supuestos', ''])
+    bf.supuestos.forEach(x => w.addRow(['', x]))
+    cab(w, ['Pendientes de revisión', ''])
+    bf.pendientes.forEach(x => w.addRow(['', x]))
+  }
 
   const f = wb.addWorksheet('Fuentes')
   f.columns = [{ width: 40 }, { width: 90 }]
