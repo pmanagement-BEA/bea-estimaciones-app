@@ -6,7 +6,7 @@ import { useAuth } from '../hooks/useAuth'
 import { useVeDesempeno } from '../hooks/useVeDesempeno'
 import { cargarIndividuales, calcularIndividuales } from '../lib/individuales'
 import { fmt, num1, pctTxt } from '../lib/indicadores'
-import { mesIso, sumarMeses, textoMes } from '../lib/proyecciones'
+import { mesIso, sumarMeses, textoMes, conceptosEstimadosMes } from '../lib/proyecciones'
 import PestanasIndicadores, { cadaCincoMinutos } from '../components/PestanasIndicadores'
 import { DatosDesempeno, RecargaDesempeno, VeDinero, ProyectoDetalle, DesgloseConceptos } from '../components/DesempenoProyecto'
 
@@ -28,6 +28,36 @@ function Barras({ serie, campo, formato }) {
           <small>{corto(x.mes)}</small>
         </div>
       ))}
+    </div>
+  )
+}
+
+/** Lo que se cobró en el mes en el proyecto, concepto por concepto, solo del área de la persona (sale de la estimación). */
+function ConceptosCobrados({ x, area, mes, parte, onAbrir, onCerrar }) {
+  const lista = conceptosEstimadosMes(x.p, mes, area)
+  const total = lista.reduce((t, c) => t + c.monto, 0)
+  const ests = [...new Set(lista.map(c => c.estimacion))].sort((a, b) => a - b)
+  return (
+    <div className="dsp-desglose">
+      <div className="dsp-desglose-tit" style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
+        <b>{x.p.name}</b>
+        <span className="flex" style={{ gap: 6 }}>
+          <button className="btn btn-outline btn-sm" onClick={() => onAbrir(x.p)}>Estimaciones →</button>
+          <button className="btn btn-outline btn-sm" onClick={onCerrar} aria-label="Cerrar">✕</button>
+        </span>
+      </div>
+      <p className="sub" style={{ margin: '4px 0 8px' }}>Conceptos de {area} cobrados en {textoMes(mes).toLowerCase()} · estimación {ests.map(n => `#${n}`).join(', ') || '—'} · le toca el {pct(parte * 100)} por sus horas</p>
+      {lista.length ? (
+        <div className="dsp-tabla-wrap">
+          <table className="dsp-tabla">
+            <thead><tr><th>Concepto</th><th className="n">Cobrado en el mes</th><th className="n">Su parte</th></tr></thead>
+            <tbody>
+              {lista.map((c, k) => <tr key={k}><td><b>{c.key}</b> {c.descripcion}</td><td className="n">{fmt(c.monto)}</td><td className="n">{fmt(c.monto * parte)}</td></tr>)}
+              <tr><td><b>Total</b></td><td className="n"><b>{fmt(total)}</b></td><td className="n"><b>{fmt(total * parte)}</b></td></tr>
+            </tbody>
+          </table>
+        </div>
+      ) : <p className="sub">No se cobraron conceptos de {area} en este proyecto este mes.</p>}
     </div>
   )
 }
@@ -87,8 +117,10 @@ function Persona({ p, equipo, veCostos, mes, vista = 'general' }) {
             <thead><tr><th>Proyecto</th>{ver('horas') && <><th className="n">Horas</th><th className="n">% de sus horas</th></>}{ver('generado') && <><th className="n">% de las horas de su área en el proyecto</th><th className="n">Estimado de su área</th><th className="n">Su parte</th></>}</tr></thead>
             <tbody>{(vista === 'generado' ? conGenerado : a.proyectos).map((x, k) => (
               <Fragment key={k}>
-              <tr><td>{x.tp ? <><span className="dsp-chev">{tpSel === x.tp.id ? '▾' : '▸'}</span><a className="dsp-link" role="button" tabIndex={0} title="Ver en qué conceptos puso sus horas" onClick={() => setTpSel(s => (s === x.tp.id ? null : x.tp.id))}>{x.nombre}</a></> : x.nombre}{x.indirecto && <span className="sub"> · indirecto</span>}</td>{ver('horas') && <><td className="n">{h(x.h)}</td><td className="n">{pct(a.horas > 0 ? x.h / a.horas * 100 : null)}</td></>}{ver('generado') && <><td className="n">{x.pctHorasProyecto != null ? pct(x.pctHorasProyecto) : '—'}</td><td className="n">{x.x ? fmt(x.estimadoProyecto) : '—'}</td><td className="n"><b>{x.x ? fmt(x.generado) : '—'}</b></td></>}</tr>
-              {x.tp && tpSel === x.tp.id && <tr className="dsp-fila-detalle"><td colSpan={vista === 'general' ? 6 : vista === 'horas' ? 3 : 4}><DesgloseConceptos tpId={x.tp.id} email={p.email} meses={[mes]} onAbrir={onAbrir} onCerrar={() => setTpSel(null)} /></td></tr>}
+              <tr><td>{x.tp ? <><span className="dsp-chev">{tpSel === x.tp.id ? '▾' : '▸'}</span><a className="dsp-link" role="button" tabIndex={0} title={vista === 'horas' || !(x.x && x.estimadoProyecto > 0) ? 'Ver en qué conceptos puso sus horas' : 'Ver qué conceptos de su área se cobraron este mes'} onClick={() => setTpSel(s => (s === x.tp.id ? null : x.tp.id))}>{x.nombre}</a></> : x.nombre}{x.indirecto && <span className="sub"> · indirecto</span>}</td>{ver('horas') && <><td className="n">{h(x.h)}</td><td className="n">{pct(a.horas > 0 ? x.h / a.horas * 100 : null)}</td></>}{ver('generado') && <><td className="n">{x.pctHorasProyecto != null ? pct(x.pctHorasProyecto) : '—'}</td><td className="n">{x.x ? fmt(x.estimadoProyecto) : '—'}</td><td className="n"><b>{x.x ? fmt(x.generado) : '—'}</b></td></>}</tr>
+              {x.tp && tpSel === x.tp.id && <tr className="dsp-fila-detalle"><td colSpan={vista === 'general' ? 6 : vista === 'horas' ? 3 : 4}>{vista !== 'horas' && x.x && x.estimadoProyecto > 0
+                ? <ConceptosCobrados x={x.x} area={p.area} mes={mes} parte={(x.pctHorasProyecto || 0) / 100} onAbrir={onAbrir} onCerrar={() => setTpSel(null)} />
+                : <DesgloseConceptos tpId={x.tp.id} email={p.email} meses={[mes]} onAbrir={onAbrir} onCerrar={() => setTpSel(null)} />}</td></tr>}
               </Fragment>
             ))}</tbody>
           </table>
