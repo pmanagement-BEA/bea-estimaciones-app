@@ -61,18 +61,25 @@ export async function guardarCaptura(mes, clave, { valor = null, texto = '' }) {
  * Guarda un dato de la captura (valor, texto, palomita, comentario, fecha límite) sin pisar lo demás.
  * Si queda todo vacío, se borra la fila.
  */
-export async function guardarItem(mes, clave, cambios) {
-  const { data: previo } = await supabase.from('indicadores_mes').select('*').eq('mes', mes).eq('clave', clave).maybeSingle()
-  const fila = { valor: null, texto: '', listo: false, comentario: '', fecha_limite: null, ...(previo || {}), ...cambios, mes, clave }
-  if (fila.valor === '' || Number.isNaN(fila.valor)) fila.valor = null
-  const vacio = fila.valor == null && !String(fila.texto || '').trim() && !fila.listo && !String(fila.comentario || '').trim() && !fila.fecha_limite
+let fila_ = Promise.resolve()
+export function guardarItem(mes, clave, cambios) {
+  // En fila: dos guardados seguidos (valor y comentario al cambiar de campo) no se pisan
+  const p = fila_.then(() => guardarItemYa(mes, clave, cambios))
+  fila_ = p.catch(() => {})
+  return p
+}
+async function guardarItemYa(mes, clave, cambios) {
+  const limpio = { ...cambios }
+  if (limpio.valor === '' || Number.isNaN(limpio.valor)) limpio.valor = null
+  // El upsert solo toca las columnas que vienen; lo demás de la fila se queda como estaba
+  const { data, error } = await supabase.from('indicadores_mes').upsert({ mes, clave, ...limpio }, { onConflict: 'mes,clave' }).select().single()
+  if (error) throw error
+  const vacio = data.valor == null && !String(data.texto || '').trim() && !data.listo && !String(data.comentario || '').trim() && !data.fecha_limite
   if (vacio) {
-    if (previo) { const { error } = await supabase.from('indicadores_mes').delete().eq('mes', mes).eq('clave', clave); if (error) throw error }
+    const { error: e2 } = await supabase.from('indicadores_mes').delete().eq('mes', mes).eq('clave', clave)
+    if (e2) throw e2
     return null
   }
-  const { actualizado_por, updated_at, ...limpia } = fila // eslint-disable-line no-unused-vars
-  const { data, error } = await supabase.from('indicadores_mes').upsert(limpia, { onConflict: 'mes,clave' }).select().single()
-  if (error) throw error
   return data
 }
 
