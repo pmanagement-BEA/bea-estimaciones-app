@@ -72,6 +72,35 @@ export function estimadoPorMes(project, disciplines, estimations) {
 }
 
 /**
+ * Lo que se cobró en un mes, concepto por concepto, de las estimaciones Enviadas de ese mes (mismas reglas que
+ * estimadoPorMes, así la suma cuadra con lo estimado del mes). Si se da área, solo los conceptos de esa área.
+ * [{ estimacion, key, descripcion, area, monto }]
+ */
+export function conceptosEstimadosMes(project, mes, area = null) {
+  const disciplines = project.disciplines || [], estimations = project.estimations || []
+  const rates = projectRates(project)
+  const porConcepto = new Map()
+  for (const d of disciplines) for (const c of d.concepts || []) porConcepto.set(c.id, [c, d])
+  const enviadas = estimations.filter(e => e.status === 'Enviada')
+  const primera = enviadas.reduce((a, e) => (!a || (e.number || 0) < (a.number || 0) ? e : a), null)
+  const acumuladaDeArranque = primera && (primera.number || 0) > 1 ? primera.id : null
+  const out = []
+  for (const e of enviadas) {
+    if (e.id === acumuladaDeArranque || mesDelPeriodo(e.period_from, e.period_to) !== mes) continue
+    for (const it of e.estimation_items || []) {
+      if (!it.included) continue
+      const cd = porConcepto.get(it.concept_id); if (!cd) continue
+      const a = disciplineArea(cd[1]) || 'Consultoría'
+      if (area && a !== area) continue
+      const monto = itemAmount(it, cd[0], cd[1], rates, disciplines)
+      if (Math.abs(monto) < 0.5) continue
+      out.push({ estimacion: e.number, key: cd[0].key, descripcion: cd[0].description, area: a, monto })
+    }
+  }
+  return out.sort((x, y) => String(x.key).localeCompare(String(y.key), 'es', { numeric: true }))
+}
+
+/**
  * Conceptos que todavía se pueden proyectar (lo que les falta por estimar), con su área.
  * [{ concept, discipline, area, monto, porEstimar }]
  */
