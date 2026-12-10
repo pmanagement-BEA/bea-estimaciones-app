@@ -109,7 +109,7 @@ export default function IndicadoresPresentacion() {
       <Lamina key={s.id + '-sep'} clase="lm-sep" borrador={borrador}>
         <img className="lm-fondo" src={`${BASE}fondos/${FONDOS[k % FONDOS.length]}.webp`} alt="" />
         <div className="lm-sep-t">{s.nombre === 'Indicadores de negocio' ? 'Indicadores de negocio' : s.nombre}</div>
-        <div className="lm-sep-pie"><img src={`${BASE}formatos/logo-bea.png`} alt="" /><span>01-800-BEA-LEED · www.bioconstruccion.com.mx</span></div>
+        <div className="lm-sep-pie"><img src={`${BASE}bea_logo_blanco.png`} alt="" /><span>01-800-BEA-LEED · www.bioconstruccion.com.mx</span></div>
       </Lamina>,
     )
     const tm = temasDe(s.comentario?.texto)
@@ -131,7 +131,7 @@ export default function IndicadoresPresentacion() {
         <table className="lm-tabla lm-ind-t">
           <thead><tr><th>Indicador</th><th>Monitoreo</th><th>Serie</th><th>{ant}</th><th>{act}</th><th>Comentarios</th><th>Fecha límite</th></tr></thead>
           <tbody>{g.map(i => [
-            <tr key={i.id + 'a'}><td rowSpan={2} className="lm-ind">{i.codigo ? `${i.codigo} ` : ''}{i.nombre}</td><td rowSpan={2} className="c">{(i.frecuencia || 'Mensual').toUpperCase()}</td><td className="c">Actual</td><td className="c">{formato(i, i.anterior)}</td><td className={`c ${celdaTono(i.tono)}`}>{valorTxt(i)}</td><td rowSpan={2}>{i.comentario || (i.fuente === 'auto' ? i.nota : '')}</td><td rowSpan={2} className="c">{i.fechaLimite || ''}</td></tr>,
+            <tr key={i.id + 'a'}><td rowSpan={2} className="lm-ind">{/^[A-Z]{2,}-/.test(i.codigo || '') ? `${i.codigo} ` : ''}{i.nombre}</td><td rowSpan={2} className="c">{(i.frecuencia || 'Mensual').toUpperCase()}</td><td className="c">Actual</td><td className="c">{formato(i, i.anterior)}</td><td className={`c ${celdaTono(i.tono)}`}>{valorTxt(i)}</td><td rowSpan={2}>{i.comentario || (i.fuente === 'auto' ? i.nota : '')}</td><td rowSpan={2} className="c">{i.fechaLimite || ''}</td></tr>,
             <tr key={i.id + 'b'}><td className="c">Objetivo</td><td className="c" colSpan={2}>{metaTxt(i)}</td></tr>,
           ])}</tbody>
         </table>
