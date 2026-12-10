@@ -5,7 +5,7 @@ import { useCallback, useEffect, useMemo, useState } from 'react'
 import { supabase } from '../lib/supabase'
 import { cargarExcelJS } from '../lib/cargarModulo'
 import {
-  ESCENARIOS, FESEN, IMPACTO, BIBLIOTECA, PRECISION_TXT, ubicar, evaluarPunto, filasPeligros, sugerirPrioritarios,
+  ESCENARIOS, FESEN, IMPACTO, BIBLIOTECA, PRECISION_TXT, fueraDeMexico, ubicar, evaluarPunto, filasPeligros, sugerirPrioritarios,
   nivelTxt, carbono, cargarEvaluaciones, guardarEvaluacion, exportarExcel,
 } from '../lib/leedv5'
 
@@ -15,6 +15,7 @@ const NIV = [['', 'Auto'], [1, 'Bajo'], [2, 'Medio'], [3, 'Alto']]
 const ESA = [[1, 'Baja'], [2, 'Media'], [3, 'Alta']]
 
 const km = (a, b) => Math.hypot((a.lat - b.lat) * 111, (a.lon - b.lon) * 111 * Math.cos(a.lat * Math.PI / 180))
+const GEOV = 3 // versión del buscador; al subirla se reubican una vez los proyectos que nadie ubicó a mano
 const PREC = { exacta: 4, calle: 3, colonia: 2, municipio: 1 }
 const precisionDe = ev => ev?.revision?._precision || (ev?.revision?._ubicacionAprox ? 'municipio' : null)
 async function evaluarYGuardar(id, ev) {
@@ -86,7 +87,9 @@ function Proyecto({ p, ev, onCambio }) {
         </div>
         {opciones && opciones.length > 0 && <ul className="lv-opciones">{opciones.map((o, k) => <li key={k}><button type="button" className="dsp-link" onClick={() => elegir(o)}>{o.nombre}</button><span className={'sub' + (o.aprox ? ' lv-aprox' : '')}> · {PRECISION_TXT[o.precision]}</span></li>)}</ul>}
         <p className="sub">{ev?.lat != null ? <>Ubicado{prec ? <span className={PREC[prec] < 3 ? 'lv-aprox' : ''}> · {PRECISION_TXT[prec]}</span> : ''} en {ev.municipio || '—'}, {ev.estado || '—'} ({(+ev.lat).toFixed(4)}, {(+ev.lon).toFixed(4)}) · <a href={mapa} target="_blank" rel="noreferrer">ver en el mapa</a></> : 'Sin ubicar todavía.'}{estado && ` · ${estado}`}{ev?.evaluado_at && ` · evaluado ${new Date(ev.evaluado_at).toLocaleString('es-MX', { dateStyle: 'medium', timeStyle: 'short' })}`}</p>
-        {ev?.lat != null && PREC[prec] < 3 && <p className="sub lv-aprox">La ubicación es aproximada: puede tomar la celda de clima vecina y la elevación equivocada. Para que sea exacta, en Google Maps da clic derecho sobre el predio, copia las coordenadas y pégalas arriba (o pega la liga), y dale Ubicar.</p>}
+        {fueraDeMexico(dir) && <p className="sub lv-aprox">Proyecto fuera de México: las fuentes de esta sección son de México. Para EUA usa Site Signal de Green Badger (gratis, pestaña Biblioteca).</p>}
+        {ev?.revision?._multisede && <p className="sub lv-aprox">Proyecto con varias sedes: se evaluó la primera. Cada sede debería tener su propia evaluación.</p>}
+        {ev?.lat != null && PREC[prec] < 3 && <p className="sub lv-aprox">La ubicación es aproximada (el proyecto solo tiene la ciudad capturada): puede tomar la celda de clima vecina y la elevación equivocada. Para que sea exacta, en Google Maps da clic derecho sobre el predio, copia las coordenadas y pégalas arriba (o pega la liga), y dale Ubicar.</p>}
       </div>
 
       <details className="ix-sub" open>
@@ -177,7 +180,9 @@ export default function LeedV5() {
   const necesita = p => {
     const ev = evs[p.id]
     if (!(ev?.lat != null || p.location?.trim())) return false
-    return !ev?.evaluado_at || ev.automatico?.clima?.elevacionCelda === undefined || (!ev.revision?._manual && ev.revision?._geoV !== 2 && !!p.location?.trim())
+    if (!ev?.revision?._manual && ev?.revision?._geoV !== GEOV && p.location?.trim()) return true
+    if (ev?.lat == null && ev?.revision?._geoV === GEOV) return false // ya se intentó con este buscador y no se pudo ubicar
+    return !ev?.evaluado_at || ev.automatico?.clima?.elevacionCelda === undefined
   }
   // Retroactivo: ubica (con la ubicación capturada en el proyecto) y evalúa todos los que falten
   const evaluarTodos = async () => {
@@ -188,21 +193,21 @@ export default function LeedV5() {
       try {
         let ev = evs[p.id]
         const yaUbicado = ev?.lat != null
-        if (!yaUbicado || (!ev.revision?._manual && ev.revision?._geoV !== 2 && p.location?.trim())) {
+        if (!yaUbicado || (!ev.revision?._manual && ev.revision?._geoV !== GEOV && p.location?.trim())) {
           const [o] = p.location?.trim() ? await ubicar(p.location) : []
-          if (!o && !yaUbicado) { sinUbicar++; continue }
-          // solo si es más precisa y cae cerca de la anterior (evita una calle homónima en otra ciudad)
-          const mejor = o && (!yaUbicado || ((PREC[o.precision] || 0) > (PREC[precisionDe(ev)] || 2) && km(o, ev) < 30))
-          if (mejor && yaUbicado) mejorados++
-          ev = await guardarEvaluacion(p.id, mejor
-            ? { direccion: p.location, lat: o.lat, lon: o.lon, municipio: o.municipio, estado: o.estado, revision: { ...(ev?.revision || {}), _ubicacionAprox: !!o.aprox, _precision: o.precision, _geoV: 2 } }
-            : { revision: { ...(ev.revision || {}), _geoV: 2 } })
+          if (!o) {
+            // sin ubicar (o fuera de México): se quita lo que hubiera quedado mal ubicado
+            if (yaUbicado) actualizar(await guardarEvaluacion(p.id, { lat: null, lon: null, municipio: null, estado: null, automatico: null, evaluado_at: null, revision: { ...(ev.revision || {}), _geoV: GEOV } }))
+            sinUbicar++; continue
+          }
+          if (yaUbicado && km(o, ev) > 1) mejorados++
+          ev = await guardarEvaluacion(p.id, { direccion: p.location, lat: o.lat, lon: o.lon, municipio: o.municipio, estado: o.estado, revision: { ...(ev?.revision || {}), _ubicacionAprox: !!o.aprox, _precision: o.precision, _multisede: !!o.multisede, _geoV: GEOV } })
         }
         actualizar(await evaluarYGuardar(p.id, ev))
         ok++
       } catch (e) { console.error(p.name, e) }
     }
-    setLote(`Listo: ${ok} evaluados${mejorados ? ` (${mejorados} con ubicación más precisa)` : ''}${sinUbicar ? `, ${sinUbicar} sin ubicar (revisa su dirección)` : ''}.`)
+    setLote(`Listo: ${ok} evaluados${mejorados ? ` (${mejorados} reubicados)` : ''}${sinUbicar ? `, ${sinUbicar} sin ubicar o fuera de México` : ''}.`)
   }
 
   // Automático: al abrir la sección se evalúan solos los proyectos activos que todavía no tienen evaluación

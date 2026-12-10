@@ -45,12 +45,12 @@ async function osm(url) { // regla de uso de OpenStreetMap: una consulta por seg
 }
 const PRECISION = { exacta: 4, calle: 3, colonia: 2, municipio: 1 }
 export const PRECISION_TXT = { exacta: 'exacta (el predio)', calle: 'a nivel calle', colonia: 'aproximada (por colonia)', municipio: 'aproximada (por municipio)' }
-const precisionOSM = t => (['house', 'building', 'amenity', 'shop', 'office', 'tourism', 'leisure', 'industrial', 'commercial', 'retail', 'place'].includes(t) ? 'exacta'
+const precisionOSM = t => (['house', 'building', 'amenity', 'shop', 'office', 'tourism', 'leisure', 'industrial', 'commercial', 'retail'].includes(t) ? 'exacta'
   : ['road', 'highway', 'street', 'construction'].includes(t) ? 'calle'
   : ['suburb', 'neighbourhood', 'quarter', 'district', 'locality', 'hamlet', 'isolated_dwelling', 'city_block', 'residential'].includes(t) ? 'colonia' : 'municipio')
 const deOSM = x => ({
   lat: +x.lat, lon: +x.lon, nombre: x.display_name,
-  municipio: x.address?.city || x.address?.town || x.address?.municipality || x.address?.county || x.address?.village || '',
+  municipio: x.address?.borough || x.address?.city_district || x.address?.city || x.address?.town || x.address?.municipality || x.address?.county || x.address?.village || '',
   estado: x.address?.state || '',
   precision: x.address?.house_number ? 'exacta' : precisionOSM(x.addresstype || x.type),
 })
@@ -62,9 +62,17 @@ export function normalizarDireccion(t) {
     .replace(/\bCarr\.?\s/gi, 'Carretera ').replace(/\bProl\.?\s/gi, 'Prolongación ').replace(/\bPriv\.?\s/gi, 'Privada ')
     .replace(/\bGral\.?\s/gi, 'General ').replace(/\bLic\.?\s/gi, 'Licenciado ').replace(/\bIng\.?\s/gi, 'Ingeniero ')
     .replace(/\bCol(onia)?\.?\s/gi, '').replace(/\bFracc(ionamiento)?\.?\s/gi, '').replace(/\b(No|Núm|Num)\.?\s*(?=\d)/gi, '').replace(/#\s*/g, '')
-    .replace(/\bS\/?N\b/gi, '').replace(/\bN\.?\s?L\.?$/i, 'Nuevo León').replace(/\bEdo\.?\s?(de\s)?Méx(ico)?\.?/gi, 'Estado de México').replace(/\bCDMX\b/gi, 'Ciudad de México')
+    .replace(/\b(\d+)\s*(y|,)\s*\d+\b(?=\s*,)/g, '$1').replace(/\b(Alcald[ií]a|Delegaci[oó]n|Municipio de)\s+/gi, '').replace(/,\s*M[eé]xico\s*$/i, '').replace(/\bS\/?N\b/gi, '').replace(/\bN\.?\s?L\.?$/i, 'Nuevo León').replace(/\bEdo\.?\s?(de\s)?Méx(ico)?\.?/gi, 'Estado de México').replace(/\bCDMX\b/gi, 'Ciudad de México')
     .replace(/\s{2,}/g, ' ').replace(/\s*,\s*(,\s*)*/g, ', ').replace(/^[\s,]+|[\s,]+$/g, '')
 }
+/** La dirección trae calle (número o palabra de vialidad); si no, solo se puede ubicar el municipio. */
+export const tieneCalle = t => /\d/.test(String(t || '').replace(/\b\d{5}\b/g, '')) || /\b(av|avenida|calle|blvd|boulevard|bulevar|calz|calzada|carr|carretera|km|kil[oó]metro|privada|prolongaci[oó]n|circuito|paseo|perif[eé]rico|libramiento|lote|manzana|andador|cerrada|eje)\b/i.test(String(t || ''))
+/** Proyectos fuera de México: aquí no aplican las fuentes de México (para EUA, Site Signal de Green Badger). */
+export const fueraDeMexico = t => /\b(texas|tx|(?<!baja\s)california|arizona|florida|estados unidos|usa|eua|ee\.?\s?uu\.?|u\.s\.a?\.?)\b/i.test(String(t || '')) || /,\s*CA\b/.test(String(t || ''))
+/** Varias sedes en un solo proyecto ("Culiacán, Sinaloa y Saltillo, Coahuila"): se evalúa la primera. */
+export const primeraSede = t => (tieneCalle(t) ? null : (String(t || '').split(/\s+y\s+/i).length > 1 ? String(t).split(/\s+y\s+/i)[0].trim() : null))
+const sinAcentos = x => String(x || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase()
+
 /** Coordenadas pegadas ("25.67, -100.34") o una liga de Google Maps (…/@25.67,-100.34,… o ?q=25.67,-100.34). */
 export function coordenadasDe(t) {
   const m = String(t || '').match(/@(-?\d{1,2}\.\d+),\s*(-?\d{1,3}\.\d+)/) || String(t || '').match(/(?:^|[=\s(])(-?\d{1,2}\.\d{3,})\s*,\s*(-?\d{1,3}\.\d{3,})/)
@@ -85,7 +93,7 @@ async function buscarPhoton(q) { // segundo buscador (también OpenStreetMap, ot
       return {
         lat: f.geometry.coordinates[1], lon: f.geometry.coordinates[0],
         nombre: [x.name, [x.street, x.housenumber].filter(Boolean).join(' '), x.district, x.city, x.state].filter(Boolean).join(', '),
-        municipio: x.city || x.county || '', estado: x.state || '',
+        municipio: x.county || x.city || '', estado: x.state || '',
         precision: x.housenumber || x.type === 'house' ? 'exacta' : x.type === 'street' ? 'calle' : ['district', 'locality'].includes(x.type) ? 'colonia' : 'municipio',
       }
     })
@@ -103,7 +111,20 @@ export async function ubicar(direccion) {
   const marca = l => l.map(o => ({ ...o, aprox: PRECISION[o.precision] < 3 }))
   const c = coordenadasDe(direccion)
   if (c) { const r = await inversa(c.lat, c.lon); return marca([{ ...(r || {}), ...c, nombre: r?.nombre || `${c.lat}, ${c.lon}`, precision: 'exacta' }]) }
+  if (fueraDeMexico(direccion)) return []
   const partes = s => s.split(',').map(x => x.trim()).filter(Boolean)
+  const sede = primeraSede(direccion)
+  if (sede || !tieneCalle(direccion)) {
+    // Solo trae ciudad/municipio: se ubica el centro del municipio (no un comercio que se llame igual)
+    let q = normalizarDireccion(sede || direccion)
+    const buscaMun = x => osm(`https://nominatim.openstreetmap.org/search?format=jsonv2&addressdetails=1&limit=5&countrycodes=mx&accept-language=es&featureType=settlement&q=${encodeURIComponent(x)}`).then(r => r.map(deOSM))
+    let l = await buscaMun(q)
+    if (!l.length && partes(q).length > 2) { q = partes(q).slice(-2).join(', '); l = await buscaMun(q) } // "Pocket Park, Ciénega de Flores, N.L." → el municipio
+    if (!l.length) l = (await buscarOSM(q)).filter(o => o.precision === 'municipio') // municipios que no son localidad (p. ej. Los Cabos)
+    const primera = sinAcentos(partes(q)[0])
+    l.sort((a, b) => (sinAcentos(b.nombre).startsWith(primera) ? 1 : 0) - (sinAcentos(a.nombre).startsWith(primera) ? 1 : 0))
+    return marca(l.map(o => ({ ...o, precision: 'municipio', multisede: !!sede })))
+  }
   const norm = normalizarDireccion(direccion)
   const np = partes(norm)
   const variantes = [...new Set([direccion.trim(), norm, np.length >= 4 ? [np[0], ...np.slice(-2)].join(', ') : ''].filter(Boolean))]
@@ -120,7 +141,9 @@ export async function ubicar(direccion) {
   }
   // únicas (a menos de ~50 m son la misma) y de la más precisa a la menos
   const vistas = []
-  for (const o of todas.sort((a, b) => PRECISION[b.precision] - PRECISION[a.precision])) if (!vistas.some(v => Math.abs(v.lat - o.lat) < 0.0005 && Math.abs(v.lon - o.lon) < 0.0005)) vistas.push(o)
+  const claves = np.slice(1).map(sinAcentos).filter(x => x.length > 3)
+  const coincide = o => claves.filter(k => sinAcentos(o.nombre).includes(k)).length
+  for (const o of todas.sort((a, b) => coincide(b) - coincide(a) || PRECISION[b.precision] - PRECISION[a.precision])) if (!vistas.some(v => Math.abs(v.lat - o.lat) < 0.0005 && Math.abs(v.lon - o.lon) < 0.0005)) vistas.push(o)
   return marca(vistas.slice(0, 6))
 }
 
