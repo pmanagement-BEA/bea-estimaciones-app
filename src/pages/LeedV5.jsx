@@ -263,12 +263,13 @@ export default function LeedV5() {
         if (!yaUbicado || (yaUbicado && fueraDeMexico(p.location)) || (!ev.revision?._manual && ev.revision?._geoV !== GEOV && p.location?.trim())) {
           const [o] = p.location?.trim() ? await ubicar(p.location) : []
           if (!o) {
-            // sin ubicar (o fuera de México): se quita lo que hubiera quedado mal ubicado
-            if (yaUbicado) actualizar(await guardarEvaluacion(p.id, { lat: null, lon: null, municipio: '', estado: '', automatico: {}, evaluado_at: null, revision: { ...(ev.revision || {}), _geoV: GEOV } }))
-            sinUbicar++; continue
+            // fuera de México: se quita lo que hubiera quedado mal ubicado; en México se conserva la ubicación anterior
+            if (yaUbicado && !fueraDeMexico(p.location)) { ev = await guardarEvaluacion(p.id, { revision: { ...(ev.revision || {}), _geoV: GEOV } }); actualizar(ev) }
+            else if (yaUbicado) actualizar(await guardarEvaluacion(p.id, { lat: null, lon: null, municipio: '', estado: '', automatico: {}, evaluado_at: null, revision: { ...(ev.revision || {}), _geoV: GEOV } }))
+            if (!(yaUbicado && !fueraDeMexico(p.location))) { sinUbicar++; continue }
           }
-          if (yaUbicado && km(o, ev) > 1) mejorados++
-          ev = await guardarEvaluacion(p.id, { direccion: p.location, lat: o.lat, lon: o.lon, municipio: o.municipio, estado: o.estado, revision: { ...(ev?.revision || {}), _ubicacionAprox: !!o.aprox, _precision: o.precision, _multisede: !!o.multisede, _geoV: GEOV } })
+          if (o && yaUbicado && km(o, ev) > 1) mejorados++
+          if (o) ev = await guardarEvaluacion(p.id, { direccion: p.location, lat: o.lat, lon: o.lon, municipio: o.municipio, estado: o.estado, revision: { ...(ev?.revision || {}), _ubicacionAprox: !!o.aprox, _precision: o.precision, _multisede: !!o.multisede, _geoV: GEOV } })
         }
         actualizar(await evaluarYGuardar(p.id, ev))
         ok++
