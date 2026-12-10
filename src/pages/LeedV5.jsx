@@ -36,7 +36,7 @@ function Proyecto({ p, ev, onCambio }) {
     try { const l = await ubicar(dir); setOpciones(l); if (!l.length) setError('No encontré esa dirección; prueba con calle, colonia y ciudad.') } catch (e) { setError(e.message) }
     setEstado('')
   }
-  const elegir = async o => { setOpciones(null); await guardar({ direccion: dir, lat: o.lat, lon: o.lon, municipio: o.municipio, estado: o.estado }) }
+  const elegir = async o => { setOpciones(null); await guardar({ direccion: dir, lat: o.lat, lon: o.lon, municipio: o.municipio, estado: o.estado, revision: { ...(ev?.revision || {}), _ubicacionAprox: !!o.aprox } }) }
   const correr = async () => {
     if (ev?.lat == null) { setError('Primero ubica el proyecto.'); return }
     setError(''); setEstado('Consultando NASA, Banco Mundial y USGS…')
@@ -66,8 +66,8 @@ function Proyecto({ p, ev, onCambio }) {
           <select className="input" aria-label="Escenario de emisiones" value={ev?.escenario || 'SSP2-4.5'} onChange={e => guardar({ escenario: e.target.value })}>{Object.keys(ESCENARIOS).map(s => <option key={s}>{s}</option>)}</select>
           <button className="btn btn-primary" type="button" onClick={correr} disabled={ev?.lat == null || !!estado}>{ev?.evaluado_at ? 'Volver a evaluar' : 'Evaluar'}</button>
         </div>
-        {opciones && opciones.length > 0 && <ul className="lv-opciones">{opciones.map((o, k) => <li key={k}><button type="button" className="dsp-link" onClick={() => elegir(o)}>{o.nombre}</button></li>)}</ul>}
-        <p className="sub">{ev?.lat != null ? <>Ubicado en {ev.municipio || '—'}, {ev.estado || '—'} ({(+ev.lat).toFixed(4)}, {(+ev.lon).toFixed(4)}) · <a href={mapa} target="_blank" rel="noreferrer">ver en el mapa</a></> : 'Sin ubicar todavía.'}{estado && ` · ${estado}`}{ev?.evaluado_at && ` · evaluado ${new Date(ev.evaluado_at).toLocaleString('es-MX', { dateStyle: 'medium', timeStyle: 'short' })}`}</p>
+        {opciones && opciones.length > 0 && <ul className="lv-opciones">{opciones.map((o, k) => <li key={k}><button type="button" className="dsp-link" onClick={() => elegir(o)}>{o.nombre}</button>{o.aprox && <span className="sub"> · aproximada (por municipio)</span>}</li>)}</ul>}
+        <p className="sub">{ev?.lat != null ? <>Ubicado{ev.revision?._ubicacionAprox ? ' (aproximado, por municipio)' : ''} en {ev.municipio || '—'}, {ev.estado || '—'} ({(+ev.lat).toFixed(4)}, {(+ev.lon).toFixed(4)}) · <a href={mapa} target="_blank" rel="noreferrer">ver en el mapa</a></> : 'Sin ubicar todavía.'}{estado && ` · ${estado}`}{ev?.evaluado_at && ` · evaluado ${new Date(ev.evaluado_at).toLocaleString('es-MX', { dateStyle: 'medium', timeStyle: 'short' })}`}</p>
       </div>
 
       <details className="ix-sub" open>
@@ -166,7 +166,7 @@ export default function LeedV5() {
           await espera(1100) // regla de uso de OpenStreetMap: una consulta por segundo
           const [o] = await ubicar(p.location)
           if (!o) { sinUbicar++; continue }
-          ev = await guardarEvaluacion(p.id, { direccion: p.location, lat: o.lat, lon: o.lon, municipio: o.municipio, estado: o.estado })
+          ev = await guardarEvaluacion(p.id, { direccion: p.location, lat: o.lat, lon: o.lon, municipio: o.municipio, estado: o.estado, revision: { _ubicacionAprox: !!o.aprox } })
         }
         const auto = await evaluarPunto(+ev.lat, +ev.lon, ev.escenario || 'SSP2-4.5')
         const revision = { ...(ev.revision || {}) }
