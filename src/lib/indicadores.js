@@ -387,7 +387,7 @@ export function calcularIndicadores({ mes, datos, aditivas, ausencias: ausencias
       const fp = f => f.titulo
       lista.push(
         auto(`${pre}-eac`, '', 'Horas de más al terminar, al ritmo actual (horas reales ÷ avance − presupuesto)', pasaran.reduce((t, f) => t + f.sobre, 0), {
-          tipo: 'horas', sentido: 'menor', meta: 0, acumulado: true, nota: `${pasaran.length} de ${fx.length} proyectos se pasarían del presupuesto H-H`,
+          tipo: 'horas', sentido: 'menor', meta: 0, acumulado: true, nota: `${pasaran.length} de ${fx.filter(f => f.eac != null).length} proyectos con 10% de avance o más se pasarían del presupuesto H-H`,
           detalle: { tipo: 'tabla', columnas: ['Proyecto', 'Presupuesto', 'Horas reales', 'Avance', 'Horas al terminar', 'De más'], filas: [...pasaran].sort((a, b) => b.sobre - a.sobre).map(f => [fp(f), { horas: f.presupuestoHH }, { horas: f.hh }, { pct: f.pctAvance }, { horas: h0(f.eac) }, { horas: h0(f.sobre) }]) },
         }),
         auto(`${pre}-brecha`, '', 'Proyectos que llevan más % de horas que % de avance (más de 10 puntos)', brecha.length, {
