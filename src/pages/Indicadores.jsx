@@ -9,6 +9,8 @@ import { useVeDesempeno } from '../hooks/useVeDesempeno'
 import { cargarIndicadores, cargarCaptura, cargarEnvios, guardarItem, guardarEnvio, SECCIONES_IND, fmt, num1, pctTxt } from '../lib/indicadores'
 import { armarReporte, itemsDeCaptura, guardarSnapshot, valorTxt, metaTxt, formato, TONO, esDireccionGeneral } from '../lib/indicadoresReporte'
 import { mesIso, sumarMeses, textoMes } from '../lib/proyecciones'
+import PestanasIndicadores, { cadaCincoMinutos } from '../components/PestanasIndicadores'
+import { DatosDesempeno, RecargaDesempeno, VeDinero, ProyectoDetalle } from '../components/DesempenoProyecto'
 
 const lower = s => String(s || '').toLowerCase().trim()
 const AREA_A_SECCION = { 'Consultoría': 'cv', 'Commissioning': 'cx', 'Modelación': 'me' }
@@ -43,8 +45,9 @@ function Spark({ serie, tono }) {
 const Punto = ({ t }) => <span className={`ix-dot ${t || 'sin'}`} title={TONO[t || ''] || 'informativo'} />
 const cuentaRapida = l => { const c = { ok: 0, medio: 0, mal: 0, sin: 0, neutro: 0 }; for (const i of l) { if (i.tono) c[i.tono]++; else if (i.valor == null) c.sin++; else c.neutro++ } return c }
 
-function Celda({ c }) {
+function Celda({ c, onProyecto, abierto }) {
   if (c == null || typeof c !== 'object') return <td>{c ?? '—'}</td>
+  if ('proyecto' in c) return <td><span className="dsp-chev">{abierto ? '▾' : '▸'}</span><a className="dsp-link" role="button" tabIndex={0} onClick={() => onProyecto(c.proyecto)} onKeyDown={e => e.key === 'Enter' && onProyecto(c.proyecto)}>{c.texto}</a></td>
   if ('pct' in c) return <td className="n">{pctTxt(c.pct, c.pct != null && Math.abs(c.pct) < 10 ? 1 : 0)}</td>
   if ('dinero' in c) return <td className="n">{fmt(c.dinero)}{c.moneda === 'USD' ? ' USD' : ''}</td>
   if ('horas' in c) return <td className="n">{num1(c.horas)} h</td>
@@ -53,15 +56,30 @@ function Celda({ c }) {
   return <td>—</td>
 }
 function TablaDetalle({ columnas, filas, vacio = 'Sin datos en el mes' }) {
+  const [abierto, setAbierto] = useState(null)
   if (!filas?.length) return <p className="sub">{vacio}</p>
+  const alternar = id => setAbierto(a => (a === id ? null : id))
   return (
     <div className="dsp-tabla-wrap">
       <table className="dsp-tabla">
         <thead><tr>{columnas.map((c, i) => <th key={c} className={i ? 'n' : undefined}>{c}</th>)}</tr></thead>
-        <tbody>{filas.map((f, k) => <tr key={k}>{f.map((c, j) => <Celda key={j} c={c} />)}</tr>)}</tbody>
+        <tbody>{filas.map((f, k) => {
+          const pid = f[0] && typeof f[0] === 'object' && 'proyecto' in f[0] ? f[0].proyecto : null
+          return (
+            <Fragment key={k}>
+              <tr>{f.map((c, j) => <Celda key={j} c={c} onProyecto={alternar} abierto={pid && abierto === pid} />)}</tr>
+              {pid && abierto === pid && <tr className="dsp-fila-detalle"><td colSpan={columnas.length}><DetalleProyecto projectId={pid} onCerrar={() => setAbierto(null)} /></td></tr>}
+            </Fragment>
+          )
+        })}</tbody>
       </table>
     </div>
   )
+}
+/** El desglose de un proyecto (concepto por concepto, horas por actividad y liga de actividades a conceptos). */
+function DetalleProyecto({ projectId, onCerrar }) {
+  const navigate = useNavigate()
+  return <ProyectoDetalle projectId={projectId} onAbrir={p => navigate(`/projects/${p.id}/history`)} onCerrar={onCerrar} />
 }
 function Detalle({ d }) {
   if (!d) return null
@@ -119,6 +137,7 @@ function Grupos({ sec, rep }) {
   })
 }
 function Top10({ filas, meses }) {
+  const [abierto, setAbierto] = useState(null)
   if (!filas?.length) return null
   const clase = v => (v == null ? '' : v >= 95 ? 'ok' : v >= 90 ? 'medio' : 'mal')
   return (
@@ -127,7 +146,12 @@ function Top10({ filas, meses }) {
       <div className="dsp-tabla-wrap">
         <table className="dsp-tabla ix-heat">
           <thead><tr><th>Proyecto</th>{meses.map(m => <th key={m} className="n">{mesCorto(m).slice(0, 3)}</th>)}</tr></thead>
-          <tbody>{filas.map(f => <tr key={f.clave}><td>{f.titulo}</td>{f.valores.map((v, k) => <td key={k} className={`n ${clase(v)}`}>{v == null ? '—' : pctTxt(v, 1)}</td>)}</tr>)}</tbody>
+          <tbody>{filas.map(f => (
+            <Fragment key={f.clave}>
+              <tr><td>{f.projectId ? <><span className="dsp-chev">{abierto === f.clave ? '▾' : '▸'}</span><a className="dsp-link" role="button" tabIndex={0} onClick={() => setAbierto(a => (a === f.clave ? null : f.clave))}>{f.titulo}</a></> : f.titulo}</td>{f.valores.map((v, k) => <td key={k} className={`n ${clase(v)}`}>{v == null ? '—' : pctTxt(v, 1)}</td>)}</tr>
+              {abierto === f.clave && <tr className="dsp-fila-detalle"><td colSpan={meses.length + 1}><DetalleProyecto projectId={f.projectId} onCerrar={() => setAbierto(null)} /></td></tr>}
+            </Fragment>
+          ))}</tbody>
         </table>
       </div>
     </details>
@@ -274,6 +298,7 @@ export default function Indicadores() {
     setCargando(false)
   }, [mes])
   useEffect(() => { if (permiso) cargar() }, [permiso, cargar])
+  useEffect(() => (permiso ? cadaCincoMinutos(cargar) : undefined), [permiso, cargar])
 
   const setCaptura = useCallback(captura => setCrudo(c => (c && c.mes === mes ? { ...c, captura } : c)), [mes])
   const setEnvios = useCallback(envios => setCrudo(c => (c && c.mes === mes ? { ...c, envios } : c)), [mes])
@@ -301,7 +326,6 @@ export default function Indicadores() {
           <div className="page-subtitle">Reporte RC-DI-05 · {textoMes(mes)}</div>
         </div>
         <div className="flex" style={{ gap: 8, alignItems: 'center', flexWrap: 'wrap' }}>
-          <button className="btn btn-outline" onClick={() => navigate('/indicadores/individuales')}>Indicadores individuales</button>
           <select className="input" value={mes} onChange={e => setMes(e.target.value)} aria-label="Mes del reporte">
             {opcionesMes.map(m => <option key={m} value={m}>{textoMes(m)}{m === automatico ? ' (mes a reportar)' : m === opcionesMes[0] ? ' (en curso)' : ''}</option>)}
           </select>
@@ -310,11 +334,12 @@ export default function Indicadores() {
         </div>
       </div>
 
+      <PestanasIndicadores />
       {error && <div className="card dsp-error">No se pudo cargar: {error}</div>}
       {rep?.error && <div className="card dsp-error">No se pudo calcular: {rep.error}</div>}
 
       {!rep?.secciones ? (!error && <div className="spinner" />) : (
-        <>
+        <RecargaDesempeno.Provider value={cargar}><VeDinero.Provider value={false}><DatosDesempeno.Provider value={crudo.datos}>
           <div className="card ix-portada">
             <h2>{titular || `${textoMes(mes)}: ${rep.todos.filter(i => i.tono === 'ok').length} indicadores en meta y ${rep.rojos.length} fuera de meta`}</h2>
             <p>{rep.todos.length} indicadores; {rep.resumen.automaticos} se llenan solos con BEApp. {rep.lecturas.slice(0, 2).map(l => `${l.t}: ${l.v}.`).join(' ')} {enviadas} de {SECCIONES_IND.length} áreas ya enviaron su captura.</p>
@@ -429,7 +454,7 @@ export default function Indicadores() {
               <button className="btn btn-primary" onClick={() => navigate(`/indicadores/presentacion?mes=${mes}`)}>{enviadas === SECCIONES_IND.length ? 'Abrir e imprimir' : 'Ver borrador'}</button>
             </div>
           </Seccion>
-        </>
+        </DatosDesempeno.Provider></VeDinero.Provider></RecargaDesempeno.Provider>
       )}
     </div>
   )

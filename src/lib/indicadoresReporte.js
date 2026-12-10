@@ -135,7 +135,7 @@ export function armarReporte(crudo, hoy = new Date()) {
   const top = {}
   for (const [sec, area] of Object.entries(AREA_SEC)) {
     const filas = res.rc.filter(f => f.area === area).sort((a, b) => b.contratado - a.contratado).slice(0, 10)
-    top[sec] = filas.map(f => ({ clave: f.clave, titulo: f.titulo, valores: meses.map(m => (m === crudo.mes ? f.desviacion * 100 : guardados[`idx:${sec}:${f.clave}|${m}`] ?? null)) }))
+    top[sec] = filas.map(f => ({ clave: f.clave, titulo: f.titulo, projectId: f.projectId, valores: meses.map(m => (m === crudo.mes ? f.desviacion * 100 : guardados[`idx:${sec}:${f.clave}|${m}`] ?? null)) }))
   }
 
   return { ...res, secciones, todos, porId, figs, lecturas, salud, rojos, capitulos, etapas, top, meses, ant, prev }

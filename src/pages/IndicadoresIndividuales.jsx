@@ -1,18 +1,21 @@
 // Indicadores individuales: cada persona con sus horas desglosadas, lo que generó (su parte de lo estimado,
 // repartido por horas) y, solo para quien ve costos (Dirección / Finanzas), su costo, margen y múltiplo.
-import { useEffect, useMemo, useState } from 'react'
+import { Fragment, useCallback, useEffect, useMemo, useState } from 'react'
 import { useNavigate } from 'react-router-dom'
 import { useAuth } from '../hooks/useAuth'
 import { useVeDesempeno } from '../hooks/useVeDesempeno'
 import { cargarIndividuales, calcularIndividuales } from '../lib/individuales'
 import { fmt, num1, pctTxt } from '../lib/indicadores'
 import { mesIso, sumarMeses, textoMes } from '../lib/proyecciones'
+import PestanasIndicadores, { cadaCincoMinutos } from '../components/PestanasIndicadores'
+import { DatosDesempeno, RecargaDesempeno, VeDinero, ProyectoDetalle, DesgloseConceptos } from '../components/DesempenoProyecto'
 
 const mesAnteriorDe = () => { const d = new Date(); d.setDate(1); d.setMonth(d.getMonth() - 1); return mesIso(d) }
 const h = v => `${num1(v || 0)} h`
 const pct = v => pctTxt(v, v != null && Math.abs(v) < 10 ? 1 : 0)
 const corto = m => textoMes(m).split(' ')[0].slice(0, 3)
 const tonoMultiplo = m => (m == null ? '' : m >= 2.5 ? 'ok' : m >= 1.5 ? 'medio' : 'mal')
+const tonoIdx = v => (v == null ? '' : v >= 95 ? 'ok' : v >= 85 ? 'medio' : 'mal')
 const tonoUtil = u => (u == null ? '' : u >= 85 ? 'ok' : u >= 65 ? 'medio' : 'mal')
 
 function Barras({ serie, campo, formato }) {
@@ -30,6 +33,10 @@ function Barras({ serie, campo, formato }) {
 }
 
 function Persona({ p, equipo, veCostos, mes }) {
+  const navigate = useNavigate()
+  const onAbrir = x => navigate(`/projects/${x.id}/history`)
+  const [tpSel, setTpSel] = useState(null)
+  const [liderSel, setLiderSel] = useState(null)
   const a = p.actual
   const kpis = [
     ['Horas del mes', h(a.horas), `equipo: ${h(equipo.horas)} en promedio`],
@@ -72,7 +79,10 @@ function Persona({ p, equipo, veCostos, mes }) {
           <table className="dsp-tabla">
             <thead><tr><th>Proyecto</th><th className="n">Horas</th><th className="n">% de sus horas</th><th className="n">% de las horas del proyecto</th><th className="n">Estimado del proyecto</th><th className="n">Su parte</th></tr></thead>
             <tbody>{a.proyectos.map((x, k) => (
-              <tr key={k}><td>{x.nombre}{x.indirecto && <span className="sub"> · indirecto</span>}</td><td className="n">{h(x.h)}</td><td className="n">{pct(a.horas > 0 ? x.h / a.horas * 100 : null)}</td><td className="n">{x.pctHorasProyecto != null ? pct(x.pctHorasProyecto) : '—'}</td><td className="n">{x.x ? fmt(x.estimadoProyecto) : '—'}</td><td className="n"><b>{x.x ? fmt(x.generado) : '—'}</b></td></tr>
+              <Fragment key={k}>
+              <tr><td>{x.tp ? <><span className="dsp-chev">{tpSel === x.tp.id ? '▾' : '▸'}</span><a className="dsp-link" role="button" tabIndex={0} title="Ver en qué conceptos puso sus horas" onClick={() => setTpSel(s => (s === x.tp.id ? null : x.tp.id))}>{x.nombre}</a></> : x.nombre}{x.indirecto && <span className="sub"> · indirecto</span>}</td><td className="n">{h(x.h)}</td><td className="n">{pct(a.horas > 0 ? x.h / a.horas * 100 : null)}</td><td className="n">{x.pctHorasProyecto != null ? pct(x.pctHorasProyecto) : '—'}</td><td className="n">{x.x ? fmt(x.estimadoProyecto) : '—'}</td><td className="n"><b>{x.x ? fmt(x.generado) : '—'}</b></td></tr>
+              {x.tp && tpSel === x.tp.id && <tr className="dsp-fila-detalle"><td colSpan={6}><DesgloseConceptos tpId={x.tp.id} email={p.email} meses={[mes]} onAbrir={onAbrir} onCerrar={() => setTpSel(null)} /></td></tr>}
+              </Fragment>
             ))}</tbody>
           </table>
         </div>
@@ -96,10 +106,36 @@ function Persona({ p, equipo, veCostos, mes }) {
             <table className="dsp-tabla">
               <thead><tr><th>Proyecto</th><th className="n">Proyectado del mes</th><th className="n">Estimado del mes</th><th className="n">Contrato estimado</th><th className="n">Horas reales / est.</th><th className="n">Eficiencia</th></tr></thead>
               <tbody>{p.lider.map(l => (
-                <tr key={l.x.p.id}><td>{l.x.p.name}</td><td className="n">{fmt(l.proyectadoMes)}</td><td className={`n ${l.proyectadoMes > 0 ? (l.estimadoMes >= l.proyectadoMes * 0.95 ? 'ok' : 'mal') : ''}`}>{fmt(l.estimadoMes)}</td><td className="n">{pct(l.avance)}</td><td className="n">{h(l.horasReales)} / {l.horasEstimadas ? h(l.horasEstimadas) : '—'}</td><td className="n">{l.eficiencia != null ? pct(l.eficiencia * 100) : '—'}</td></tr>
+                <Fragment key={l.x.p.id}>
+                <tr><td><span className="dsp-chev">{liderSel === l.x.p.id ? '▾' : '▸'}</span><a className="dsp-link" role="button" tabIndex={0} title="Concepto por concepto, horas por actividad y liga de actividades" onClick={() => setLiderSel(s => (s === l.x.p.id ? null : l.x.p.id))}>{l.x.p.name}</a></td><td className="n">{fmt(l.proyectadoMes)}</td><td className={`n ${l.proyectadoMes > 0 ? (l.estimadoMes >= l.proyectadoMes * 0.95 ? 'ok' : 'mal') : ''}`}>{fmt(l.estimadoMes)}</td><td className="n">{pct(l.avance)}</td><td className="n">{h(l.horasReales)} / {l.horasEstimadas ? h(l.horasEstimadas) : '—'}</td><td className="n">{l.eficiencia != null ? pct(l.eficiencia * 100) : '—'}</td></tr>
+                {liderSel === l.x.p.id && <tr className="dsp-fila-detalle"><td colSpan={6}><ProyectoDetalle projectId={l.x.p.id} onAbrir={onAbrir} onCerrar={() => setLiderSel(null)} /></td></tr>}
+                </Fragment>
               ))}</tbody>
             </table>
           </div>
+        </details>
+      )}
+
+      {p.rc && (p.rc.proyectos.length > 0 || p.rc.lider.length > 0) && (
+        <details className="ix-sub">
+          <summary><span>Avance contra horas (RC-OP-43)</span><span className="sub">su parte del avance contra sus horas · {textoMes(mes)}</span></summary>
+          <div className="ix-figs ii-figs">
+            <div className={`ix-fig ${tonoIdx(p.rc.indiceMes)}`}><div className="ix-fig-k">Su índice del mes</div><div className="ix-fig-n">{pct(p.rc.indiceMes)}</div><div className="sub">horas ganadas ÷ sus horas</div></div>
+            <div className="ix-fig"><div className="ix-fig-k">Horas por punto de avance</div><div className="ix-fig-n">{p.rc.hpp != null ? h(p.rc.hpp) : '—'}</div><div className="sub">sus horas ÷ puntos de avance que le tocan</div></div>
+            <div className={`ix-fig ${p.rc.pctBien == null ? '' : p.rc.pctBien >= 70 ? 'ok' : p.rc.pctBien >= 40 ? 'medio' : 'mal'}`}><div className="ix-fig-k">Horas en proyectos sanos</div><div className="ix-fig-n">{pct(p.rc.pctBien)}</div><div className="sub">proyectos con índice ≥ 95%</div></div>
+            {p.rc.lider.length > 0 && <div className={`ix-fig ${tonoIdx(p.rc.indiceLider)}`}><div className="ix-fig-k">Índice de sus proyectos</div><div className="ix-fig-n">{pct(p.rc.indiceLider)}</div><div className="sub">{p.rc.liderBajo} de {p.rc.lider.length} abajo de 95%</div></div>}
+            {p.rc.lider.length > 0 && <div className={`ix-fig ${p.rc.horasDeMas > 0.5 ? 'mal' : 'ok'}`}><div className="ix-fig-k">Horas de más en sus proyectos</div><div className="ix-fig-n">{h(p.rc.horasDeMas)}</div><div className="sub">horas reales − horas ganadas</div></div>}
+          </div>
+          {p.rc.proyectos.length > 0 && (
+            <div className="dsp-tabla-wrap">
+              <table className="dsp-tabla">
+                <thead><tr><th>Proyecto</th><th className="n">Sus horas</th><th className="n">% del área</th><th className="n">Horas usadas</th><th className="n">Avance</th><th className="n">Índice</th></tr></thead>
+                <tbody>{p.rc.proyectos.map(x => (
+                  <tr key={x.f.clave}><td>{x.f.titulo}</td><td className="n">{h(x.h)}</td><td className="n">{pct(x.parte * 100)}</td><td className="n">{pct(x.f.pctHoras)}</td><td className="n">{pct(x.f.pctAvance)}</td><td className={`n ${tonoIdx(x.f.desviacion * 100)}`}>{pct(x.f.desviacion * 100)}</td></tr>
+                ))}</tbody>
+              </table>
+            </div>
+          )}
         </details>
       )}
     </div>
@@ -107,7 +143,6 @@ function Persona({ p, equipo, veCostos, mes }) {
 }
 
 export default function IndicadoresIndividuales() {
-  const navigate = useNavigate()
   const { profile } = useAuth()
   const permiso = useVeDesempeno(profile?.email)
   const automatico = mesAnteriorDe()
@@ -117,7 +152,12 @@ export default function IndicadoresIndividuales() {
   const [area, setArea] = useState('')
   const [busca, setBusca] = useState('')
   const [orden, setOrden] = useState('generado')
-  useEffect(() => { if (permiso) { setCrudo(null); cargarIndividuales(mes).then(setCrudo).catch(e => setError(e.message || String(e))) } }, [permiso, mes])
+  const cargar = useCallback((silencioso = false) => {
+    if (!silencioso) setCrudo(null)
+    return cargarIndividuales(mes).then(setCrudo).catch(e => setError(e.message || String(e)))
+  }, [mes])
+  useEffect(() => { if (permiso) cargar() }, [permiso, cargar])
+  useEffect(() => (permiso ? cadaCincoMinutos(cargar) : undefined), [permiso, cargar])
   const res = useMemo(() => { try { return crudo ? calcularIndividuales(crudo) : null } catch (e) { console.error(e); return { error: e.message } } }, [crudo])
   const opciones = useMemo(() => Array.from({ length: 24 }, (_, k) => sumarMeses(automatico, 1 - k)), [automatico])
 
@@ -138,17 +178,17 @@ export default function IndicadoresIndividuales() {
           <div className="page-subtitle">Cada persona: horas, lo que generó{res?.veCostos ? ', costo y margen' : ''} · {textoMes(mes)}</div>
         </div>
         <div className="flex" style={{ gap: 8, alignItems: 'center', flexWrap: 'wrap' }}>
-          <button className="btn btn-outline" onClick={() => navigate('/indicadores')}>Indicadores del mes</button>
           <select className="input" value={mes} onChange={e => setMes(e.target.value)} aria-label="Mes">
             {opciones.map(m => <option key={m} value={m}>{textoMes(m)}{m === automatico ? ' (mes a reportar)' : m === opciones[0] ? ' (en curso)' : ''}</option>)}
           </select>
         </div>
       </div>
 
+      <PestanasIndicadores />
       {error && <div className="card dsp-error">No se pudo cargar: {error}</div>}
       {res?.error && <div className="card dsp-error">No se pudo calcular: {res.error}</div>}
       {!res?.personas ? (!error && <div className="spinner" />) : (
-        <>
+        <RecargaDesempeno.Provider value={cargar}><VeDinero.Provider value={false}><DatosDesempeno.Provider value={crudo.datos}>
           <div className="card ix-portada">
             <h2>{res.equipo.personas} personas operativas con horas en {textoMes(mes).split(' ')[0].toLowerCase()}</h2>
             <p>Promedio por persona: {h(res.equipo.horas)}, utilización {pct(res.equipo.utilizacion)}, generado {fmt(res.equipo.generado)} ({res.equipo.porHora != null ? fmt(res.equipo.porHora) : '—'} por hora).
@@ -185,7 +225,7 @@ export default function IndicadoresIndividuales() {
               )
             })}
           </section>
-        </>
+        </DatosDesempeno.Provider></VeDinero.Provider></RecargaDesempeno.Provider>
       )}
     </div>
   )

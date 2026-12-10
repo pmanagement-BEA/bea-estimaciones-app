@@ -5,6 +5,7 @@ import { supabase } from './supabase'
 import { cargarDesempeno, calcularDesempeno, diasHabiles, AREAS } from './desempeno'
 import { cargarCostos, costoDe, puedeVerCostos } from './finanzas'
 import { esIndirecto, duracionMs, mesDe, H } from './track'
+import { analisisRC, rcPersona } from './rcop43'
 
 const lower = s => String(s || '').toLowerCase().trim()
 
@@ -28,6 +29,8 @@ export function calcularIndividuales({ mes, datos, costos, veCostos, actividades
   const proyPorId = new Map(r.todos.map(x => [x.p.id, x]))
   const meses = r.meses
   const listaCostos = costos?.costos || []
+  let rc = null
+  try { rc = analisisRC(datos, r) } catch (e) { console.error(e) }
 
   // Horas de todos por proyecto de la app y mes (para repartir lo estimado)
   const horasProy = {}
@@ -94,6 +97,7 @@ export function calcularIndividuales({ mes, datos, costos, veCostos, actividades
       actividades: Object.values(actsDe[lower(g.email)] || {}).sort((a, b) => b.h - a.h),
       sinConcepto: g.sinConcepto || 0,
       lider, atrasos,
+      rc: rc ? rcPersona(rc, r, datos, g) : null,
     }
   }).sort((a, b) => b.actual.generado - a.actual.generado || b.actual.horas - a.actual.horas)
 
