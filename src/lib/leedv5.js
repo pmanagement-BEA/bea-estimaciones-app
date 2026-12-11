@@ -261,15 +261,21 @@ export const USOS = [
 const esTransporte = x => x.highway === 'bus_stop' || ['platform', 'station', 'stop_position'].includes(x.public_transport) || ['station', 'tram_stop', 'halt', 'subway_entrance'].includes(x.railway)
 const metros = (a, b, c, d) => Math.round(Math.hypot((a - c) * 111320, (b - d) * 111320 * Math.cos(a * Math.PI / 180)))
 export async function servicios(lat, lon) {
-  const q = `[out:json][timeout:40];(nwr(around:800,${lat},${lon})[amenity];nwr(around:800,${lat},${lon})[shop];nwr(around:800,${lat},${lon})[leisure~"park|fitness_centre|sports_centre|playground"];nwr(around:800,${lat},${lon})[highway=bus_stop];nwr(around:800,${lat},${lon})[public_transport];nwr(around:800,${lat},${lon})[railway~"station|tram_stop|halt|subway_entrance"];);out center tags;`
+  const q = `[out:json][timeout:40];(nwr(around:800,${lat},${lon})[amenity];nwr(around:800,${lat},${lon})[shop];nwr(around:800,${lat},${lon})[leisure~"park|fitness_centre|sports_centre|playground"];nwr(around:800,${lat},${lon})[highway=bus_stop];nwr(around:800,${lat},${lon})[public_transport];nwr(around:800,${lat},${lon})[railway~"station|tram_stop|halt|subway_entrance"];way(around:200,${lat},${lon})[highway~"^(motorway|trunk|primary)$"];nwr(around:1000,${lat},${lon})[natural~"^(wood|scrub|heath)$"];nwr(around:1000,${lat},${lon})[landuse=forest];nwr(around:400,${lat},${lon})[historic];);out center tags;way(around:100,${lat},${lon})[building];out tags geom;`
   for (const srv of ['https://maps.mail.ru/osm/tools/overpass/api/interpreter', 'https://overpass-api.de/api/interpreter', 'https://overpass.kumi.systems/api/interpreter']) {
     try {
       const r = await fetch(srv, { method: 'POST', body: 'data=' + encodeURIComponent(q), signal: AbortSignal.timeout(60000) })
       if (!r.ok) continue
       const d = await r.json()
-      const lugares = [], transporte = []
+      const lugares = [], transporte = [], vias = new Set(), historicos = new Set(), edificios = []
+      let vegetacion = 0
       for (const e of d.elements || []) {
-        const x = e.tags || {}, la = e.lat ?? e.center?.lat, lo = e.lon ?? e.center?.lon
+        const x = e.tags || {}
+        if (e.geometry && x.building) { edificios.push(e); continue }
+        if (/^(motorway|trunk|primary)$/.test(x.highway || '')) { vias.add(x.name || x.ref || 'vialidad primaria'); continue }
+        if (/^(wood|scrub|heath)$/.test(x.natural || '') || x.landuse === 'forest') { vegetacion++; continue }
+        if (x.historic) { if (x.name) historicos.add(x.name); continue }
+        const la = e.lat ?? e.center?.lat, lo = e.lon ?? e.center?.lon
         if (la == null) continue
         const dist = metros(lat, lon, la, lo)
         if (esTransporte(x)) { transporte.push({ nombre: x.name || (x.railway ? 'Estación' : 'Parada'), tipo: x.railway || x.highway || x.public_transport, dist }); continue }
@@ -281,19 +287,60 @@ export async function servicios(lat, lon) {
       const paradas = Object.values(Object.fromEntries(transporte.sort((a, b) => b.dist - a.dist).map(l => [l.nombre.toLowerCase(), l]))).sort((a, b) => a.dist - b.dist)
       const porUso = Object.fromEntries(USOS.map(u => [u.id, unicos.filter(l => l.uso === u.id).length]))
       return { radio: 800, fecha: new Date().toISOString(), porUso, usosConLugar: USOS.filter(u => porUso[u.id] > 0).length, lugares: unicos.slice(0, 80), total: unicos.length,
-        paradas: paradas.slice(0, 40), paradas400: paradas.filter(x => x.dist <= 400).length, rieles800: paradas.filter(x => /station|tram|halt|subway/.test(x.tipo)).length }
+        paradas: paradas.slice(0, 40), paradas400: paradas.filter(x => x.dist <= 400).length, rieles800: paradas.filter(x => /station|tram|halt|subway/.test(x.tipo)).length,
+        vias: [...vias], vegetacion, historicos: [...historicos], edificio: huella(edificios, lat, lon) }
     } catch { /* siguiente servidor */ }
   }
   return null
 }
 
+// Huella del edificio que contiene el punto (o el más cercano a menos de 100 m), en m²
+function huella(edificios, lat, lon) {
+  const k = 111320, kx = k * Math.cos(lat * Math.PI / 180)
+  let mejor = null
+  for (const e of edificios) {
+    const pts = e.geometry.map(g => [(g.lon - lon) * kx, (g.lat - lat) * k])
+    let area = 0, dentro = false, cx = 0, cy = 0
+    for (let i = 0, j = pts.length - 1; i < pts.length; j = i++) {
+      area += pts[j][0] * pts[i][1] - pts[i][0] * pts[j][1]
+      if ((pts[i][1] > 0) !== (pts[j][1] > 0) && 0 < (pts[j][0] - pts[i][0]) * (0 - pts[i][1]) / (pts[j][1] - pts[i][1]) + pts[i][0]) dentro = !dentro
+      cx += pts[i][0]; cy += pts[i][1]
+    }
+    area = Math.abs(area) / 2
+    const dist = dentro ? 0 : Math.hypot(cx / pts.length, cy / pts.length)
+    if (area < 50) continue
+    if (!mejor || dist < mejor.dist || (dist === mejor.dist && area > mejor.area)) mejor = { area: Math.round(area), dist: Math.round(dist), niveles: +e.tags['building:levels'] || null, tipo: e.tags.building, nombre: e.tags.name || '' }
+  }
+  return mejor
+}
+
+// Indicadores municipales del Atlas Nacional de Riesgos (CENAPRED): grados de peligro oficiales por municipio,
+// más marginación, pobreza, población e infraestructura. Población 2020 del catálogo de INEGI.
+const CAMPOS_MUN = 'CLAVE_MU_1,NOM_MUN,NOM_ENT_,POBTOT_,POBFEM_,TVIVHAB_,BANCOS,GASOLINERA,HOTELES,SUPERMERCA,AEROPUERTO,GVS_ISE10,SEP,HOSPITALES,BIBLIOTECA,GP_ONDASCA,GP_CICLNES,GP_BAJASTE,GP_NEVADAS,GP_GRANIZO,GP_TORMELE,GP_SEQUIA2,G_RESILIEN,G_MARGINAC,G_REZAGOSO,GP_SUSTOX,GP_SUSINFL,G_SUSCELAD,GP_SISMICO,GP_TSUNAMI,GP_INUNDAC,DECLARATOR,POP2030,V_CC,ATLAS_MUN,TOTAL_NINO,TOTAL_ADOL,Porc_2015,FAM_LINGUI,NOMAGRUP,JALES_MINA,PRESAS'
+export async function riesgosMunicipio(lat, lon) {
+  try {
+    const u = `https://rmgir.proyectomesoamerica.org/server/rest/services/Aplicativos/MuniAPPInfo/MapServer/0/query?geometry=${lon},${lat}&geometryType=esriGeometryPoint&inSR=4326&spatialRel=esriSpatialRelIntersects&outFields=${CAMPOS_MUN}&returnGeometry=false&f=json`
+    const r = await fetch(u, { signal: AbortSignal.timeout(30000) })
+    if (!r.ok) return null
+    const m = (await r.json())?.features?.[0]?.attributes
+    if (!m) return null
+    const cve = String(m.CLAVE_MU_1 || '').padStart(5, '0')
+    try {
+      const g = await fetch(`https://gaia.inegi.org.mx/wscatgeo/v2/mgem/${cve.slice(0, 2)}/${cve.slice(2)}`, { signal: AbortSignal.timeout(15000) })
+      const x = (await g.json())?.datos?.[0]
+      if (x) Object.assign(m, { pob2020: +x.pob_total, fem2020: +x.pob_femenina, viv2020: +x.total_viviendas_habitadas })
+    } catch { /* sin INEGI: queda el dato de CENAPRED */ }
+    return { ...m, fuente: 'CENAPRED, indicadores municipales del Atlas Nacional de Riesgos', fecha: new Date().toISOString() }
+  } catch { return null }
+}
+
 /** Corre la evaluación automática de un punto. */
 export async function evaluarPunto(lat, lon, escenario = 'SSP2-4.5', horizonte = 2050) {
-  const [cam, s, elev, serv] = await Promise.all([cambio(escenario, horizonte).catch(() => ({})), sismos(lat, lon).catch(() => null), elevacionSitio(lat, lon), servicios(lat, lon).catch(() => null)])
+  const [cam, s, elev, serv, mun] = await Promise.all([cambio(escenario, horizonte).catch(() => ({})), sismos(lat, lon).catch(() => null), elevacionSitio(lat, lon), servicios(lat, lon).catch(() => null), riesgosMunicipio(lat, lon)])
   const c = await clima(lat, lon, cam.txx?.delta || 0, cam.tnn?.delta || 0)
   c.elevacionCelda = c.elevacion
   if (elev != null) { c.elevacion = elev; c.elevacionFuente = 'predio' }
-  return { clima: c, cambio: cam, sismos150km: s, servicios: serv, escenario, horizonte: +horizonte || 2050, fecha: new Date().toISOString() }
+  return { clima: c, cambio: cam, sismos150km: s, servicios: serv, municipio: mun, escenario, horizonte: +horizonte || 2050, fecha: new Date().toISOString() }
 }
 
 // ── Modo detallado: 8 preguntas del edificio → exposición, sensibilidad y capacidad adaptativa por peligro ──
@@ -363,8 +410,33 @@ export function filasPeligros(auto, revision = {}) {
     tornado: () => ({ obs: '—', proy: '—', nivel: null, revisar: 'Revisar registros locales (en México son poco frecuentes y poco documentados)' }),
     incendio: () => ({ obs: '—', proy: '—', nivel: null, revisar: 'Revisar vegetación colindante y el Atlas de Riesgos (incendios forestales)' }),
   }
+  // Grado oficial de CENAPRED por municipio: completa lo que NASA no mide y sube el nivel si el oficial es mayor
+  const m = auto?.municipio
+  const G = { 'Sin peligro': 1, 'Muy bajo': 1, 'Bajo': 1, 'Medio': 2, 'Alto': 3, 'Muy alto': 3 }
+  const g = k => (m && m[k] ? G[m[k]] || null : null)
+  const CEN = { sequia: ['GP_SEQUIA2', 'sequía'], frio: ['GP_BAJASTE', 'bajas temperaturas'], calor: ['GP_ONDASCA', 'ondas de calor'], inundacion: ['GP_INUNDAC', 'inundaciones'], granizo: ['GP_GRANIZO', 'granizo'], viento: ['GP_CICLNES', 'ciclones tropicales'], deslizamiento: ['G_SUSCELAD', 'susceptibilidad de laderas'], nieve: ['GP_NEVADAS', 'nevadas'], sismo: ['GP_SISMICO', 'peligro sísmico'] }
+  const ajustar = (id, a) => {
+    if (!m) return a
+    const veg = auto?.servicios?.vegetacion
+    if (CEN[id] && g(CEN[id][0])) {
+      const [k, t] = CEN[id]
+      const nivel = a.nivel == null ? g(k) : Math.max(a.nivel, g(k))
+      return { ...a, obs: `${a.obs === '—' ? '' : a.obs + ' · '}CENAPRED (${t}, municipio): ${m[k]}`, nivel, revisar: a.nivel == null ? '' : a.revisar }
+    }
+    if (id === 'lluvia' && g('GP_TORMELE')) return { ...a, obs: `${a.obs} · CENAPRED tormentas eléctricas: ${m.GP_TORMELE}` }
+    if (id === 'tsunami') return elevBaja ? { obs: `Elevación ${num(c?.elevacion, 0)} m · CENAPRED tsunami: ${m.GP_TSUNAMI}`, proy: '—', nivel: g('GP_TSUNAMI') || 1, revisar: '' } : a
+    if (id === 'marejada') return elevBaja ? { obs: `Elevación ${num(c?.elevacion, 0)} m · CENAPRED ciclones: ${m.GP_CICLNES}`, proy: 'Aumenta con el nivel del mar', nivel: Math.max(2, g('GP_CICLNES') || 1), revisar: '' } : a
+    if (id === 'nivelmar') return elevBaja ? { obs: `Elevación ${num(c?.elevacion, 0)} m sobre el nivel del mar`, proy: 'Aumento proyectado del nivel del mar en la costa', nivel: (g('GP_TSUNAMI') > 1 || g('GP_CICLNES') > 1) ? (c.elevacion < 10 ? 3 : 2) : 1, revisar: '' } : a
+    if (id === 'tornado') return { obs: `Sin índice municipal de tornados; tormentas eléctricas (CENAPRED): ${m.GP_TORMELE || '—'}`, proy: '—', nivel: g('GP_TORMELE') >= 3 ? 2 : 1, revisar: '' }
+    if (id === 'humo' || id === 'incendio') {
+      const sq = g('GP_SEQUIA2') || 1
+      const nivel = veg == null ? (sq >= 3 ? 2 : 1) : (veg >= 15 && sq >= 2 ? 3 : veg >= 5 || sq >= 3 ? 2 : 1)
+      return { obs: `${veg == null ? 'Sin dato de vegetación' : `${veg} zonas de vegetación o arbolado a menos de 1 km (OpenStreetMap)`} · sequía CENAPRED: ${m.GP_SEQUIA2 || '—'}`, proy: 'Aumenta con más días secos', nivel, revisar: '' }
+    }
+    return a
+  }
   return PELIGROS.map(p => {
-    const a = c ? (reglas[p.id] ? reglas[p.id]() : { obs: '—', proy: '—', nivel: null }) : { obs: '—', proy: '—', nivel: null }
+    const a = ajustar(p.id, c ? (reglas[p.id] ? reglas[p.id]() : { obs: '—', proy: '—', nivel: null }) : { obs: '—', proy: '—', nivel: null })
     const r = revision[p.id] || {}
     const nivel = r.nivel || a.nivel || null
     const d = derivar(p.id, revision._cuestionario)
@@ -411,6 +483,7 @@ export function brief(ev) {
     ['Servicios y transporte', a.servicios ? `OpenStreetMap (Overpass), ${a.servicios.radio} m en línea recta, consultado ${new Date(a.servicios.fecha).toLocaleDateString('es-MX')}` : 'No disponible en esta evaluación'],
     ['Agua', 'NASA POWER: lluvia diaria y evapotranspiración de referencia (Hargreaves)'],
     ['Factor de la red', `${FESEN.valor} ${FESEN.unidad}, ${FESEN.fuente}`],
+    ['Peligros municipales y demografía', a.municipio ? `CENAPRED, indicadores municipales del Atlas Nacional de Riesgos (${a.municipio.NOM_MUN}); población 2020 del catálogo de INEGI` : 'No disponible en esta evaluación'],
   ]
   const supuestos = [
     `Ubicación ${PRECISION_TXT[prec] || 'sin precisión registrada'}${ev.revision?._multisede ? '; proyecto con varias sedes, se evaluó la primera' : ''}`,
@@ -418,13 +491,17 @@ export function brief(ev) {
     'Niveles automáticos con umbrales de BEA (p. ej. calor: 5 días/año ≥ 35 °C = Medio, 30 = Alto)',
     filas.some(f => f.esaSupuesto) ? `Exposición, sensibilidad o capacidad adaptativa en "Media" por defecto en ${filas.filter(f => f.esaSupuesto).length} peligros (contestar el cuestionario del edificio)` : 'Exposición, sensibilidad y capacidad adaptativa del cuestionario del edificio o del equipo',
     'Viento y lluvia promedian la celda: subestiman ráfagas, huracanes y tormentas locales',
-  ]
+    ev.revision?._tipo ? `Tipo de edificio: ${ev.revision._tipo}${ev.revision._tipoManual ? '' : ' (deducido del nombre del proyecto)'}; respuestas del modo detallado y consumos de IPp3 estimados con valores típicos de ese tipo donde nadie capturó` : '',
+    ev.carbono?._areaFuente ? `Área: ${ev.carbono._areaFuente}` : '',
+  ].filter(Boolean)
   const pendientes = [
     ...filas.filter(f => f.nivel == null).map(f => `${f.nombre}: ${f.revisar || 'sin dato automático'}`),
     ...(PRECISION[prec] < 3 ? ['Capturar la dirección exacta o las coordenadas del predio'] : []),
     ...(!filas.some(f => f.prioritario) ? ['Elegir al menos 2 peligros prioritarios'] : []),
     ...IMPACTO.filter(k => !ev.impacto?.[k.id] && k.id !== 'otros').map(k => `IPp2 · ${k.nombre}: sin hallazgos capturados`),
     ...(!(+ev.carbono?.kwh) ? ['IPp3: capturar consumos estimados de energía'] : []),
+    ...(Object.values(ev.impacto?._auto || {}).some(Boolean) ? ['IPp2: los textos se armaron solos con datos públicos; complementar con información del cliente y la visita'] : []),
+    ...(ev.carbono?._auto?.kwh ? ['IPp3: consumos típicos por tipo de edificio; sustituir por la simulación energética cuando exista'] : []),
   ]
   return { fuentes, supuestos, pendientes }
 }
