@@ -53,7 +53,7 @@ async function osm(url) { // regla de uso de OpenStreetMap: una consulta por seg
 }
 const PRECISION = { exacta: 4, calle: 3, colonia: 2, municipio: 1 }
 export const PRECISION_TXT = { exacta: 'exacta (el predio)', calle: 'a nivel calle', colonia: 'aproximada (por colonia)', municipio: 'aproximada (por municipio)' }
-const precisionOSM = t => (['house', 'building', 'amenity', 'shop', 'office', 'tourism', 'leisure', 'industrial', 'commercial', 'retail'].includes(t) ? 'exacta'
+const precisionOSM = t => (['house', 'building', 'amenity', 'shop', 'office', 'tourism', 'leisure', 'industrial', 'commercial', 'retail', 'aeroway', 'aerodrome', 'healthcare'].includes(t) ? 'exacta'
   : ['road', 'highway', 'street', 'construction'].includes(t) ? 'calle'
   : ['suburb', 'neighbourhood', 'quarter', 'district', 'locality', 'hamlet', 'isolated_dwelling', 'city_block', 'residential'].includes(t) ? 'colonia' : 'municipio')
 const deOSM = x => ({
@@ -434,6 +434,28 @@ export async function cargarEvaluaciones() {
   const { data, error } = await supabase.from('leed_v5_evaluaciones').select('*')
   if (error) return { _sinTabla: true }
   return Object.fromEntries((data || []).map(x => [x.project_id, x]))
+}
+// Sedes: proyectos con varias ubicaciones (portafolios, sucursales, aeropuertos); cada sede tiene su evaluación
+export async function cargarSedes() {
+  const { data, error } = await supabase.from('leed_v5_sedes').select('*').order('orden').order('nombre')
+  if (error) return {}
+  const out = {}
+  for (const x of data || []) (out[x.project_id] ||= []).push(x)
+  return out
+}
+export async function guardarSede(id, cambios) {
+  const { data, error } = await supabase.from('leed_v5_sedes').update(cambios).eq('id', id).select().single()
+  if (error) throw error
+  return data
+}
+export async function crearSede(project_id, nombre, direccion, orden = 0) {
+  const { data, error } = await supabase.from('leed_v5_sedes').insert({ project_id, nombre, direccion, orden }).select().single()
+  if (error) throw error
+  return data
+}
+export async function borrarSede(id) {
+  const { error } = await supabase.from('leed_v5_sedes').delete().eq('id', id)
+  if (error) throw error
 }
 export async function guardarEvaluacion(project_id, cambios) {
   const { data, error } = await supabase.from('leed_v5_evaluaciones').upsert({ project_id, ...cambios }, { onConflict: 'project_id' }).select().single()
