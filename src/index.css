@@ -1787,6 +1787,7 @@ select.ind-input{width:80px;text-align:left}
 .lv-opciones{list-style:none;margin:6px 0;padding:6px 10px;border:1px solid var(--border);border-radius:6px;background:var(--surface-2);font-size:13px}
 .lv-opciones li{padding:3px 0}
 .lv-aprox{color:#d9a400}
+.lv-auto{color:var(--accent,#2e8b3e);font-weight:400}
 .lv-sedes{display:flex;flex-direction:column;gap:6px;margin:6px 0}.lv-sede{border-left:3px solid var(--accent,#2e8b3e);padding-left:6px}.lv-sede-nueva{margin-top:6px}
 .lv-cuest{margin:8px 0}.lv-cuest>summary{cursor:pointer;font-weight:600;font-size:13px}
 .lv-brief{display:grid;grid-template-columns:repeat(auto-fit,minmax(260px,1fr));gap:14px;font-size:13px}.lv-brief ul{margin:6px 0 0;padding-left:18px}.lv-brief li{margin:3px 0}

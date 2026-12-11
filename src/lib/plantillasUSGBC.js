@@ -153,6 +153,16 @@ export function celdasHumano(proyecto, ev) {
       AI24: new Date(sv.fecha).getFullYear(), AJ24: new Date(sv.fecha).getFullYear(), AN24: new Date(sv.fecha).getFullYear(), AO24: new Date(sv.fecha).getFullYear(),
     })
   }
+  const m = ev.automatico?.municipio
+  if (m) { // datos del municipio en la fila de condado (County data)
+    const pob = m.pob2020 || m.POBTOT_, fem = m.pob2020 ? m.fem2020 : m.POBFEM_
+    Object.assign(v, {
+      N19: pob && fem ? +(100 * (pob - fem) / pob).toFixed(1) : '', O19: pob && fem ? +(100 * fem / pob).toFixed(1) : '',
+      U19: m.Porc_2015 ? +(+m.Porc_2015).toFixed(1) : '', AC19: m.GVS_ISE10 ? `Vulnerabilidad social: ${m.GVS_ISE10}` : '',
+      N23: 'INEGI Censo 2020', O23: 'INEGI Censo 2020', U23: 'CONEVAL (vía CENAPRED)', AC23: 'CENAPRED, indicadores municipales',
+      N24: 2020, O24: 2020, U24: 2015, AC24: 2019,
+    })
+  }
   const llenas = IMPACTO.filter(k => imp[k.id]).map(k => k.nombre)
   v.B35 = llenas.length ? `Hallazgos capturados por el equipo en: ${llenas.join(', ')}. Ver narrativas por categoría.` : ''
   return v

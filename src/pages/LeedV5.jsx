@@ -5,6 +5,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { supabase } from '../lib/supabase'
 import { cargarExcelJS, cargarJSZip } from '../lib/cargarModulo'
 import { exportarOficiales } from '../lib/plantillasUSGBC'
+import { TIPOS, llenarAutomatico } from '../lib/leedv5auto'
 import {
   servicios as buscarServicios, ESCENARIOS, HORIZONTES, horizonteDe, CUESTIONARIO, USOS, MESES, brief, FESEN, IMPACTO, BIBLIOTECA, PRECISION_TXT, fueraDeMexico, ubicar, evaluarPunto, filasPeligros, sugerirPrioritarios,
   nivelTxt, carbono, cargarEvaluaciones, guardarEvaluacion, exportarExcel, cargarSedes, guardarSede, crearSede, borrarSede,
@@ -20,16 +21,18 @@ const km = (a, b) => Math.hypot((a.lat - b.lat) * 111, (a.lon - b.lon) * 111 * M
 const GEOV = 4 // versión del buscador; al subirla se reubican una vez los proyectos que nadie ubicó a mano
 const PREC = { exacta: 4, calle: 3, colonia: 2, municipio: 1 }
 const precisionDe = ev => ev?.revision?._precision || (ev?.revision?._ubicacionAprox ? 'municipio' : null)
-async function evaluarYGuardar(id, ev, guardar = guardarEvaluacion) {
+async function evaluarYGuardar(id, ev, guardar = guardarEvaluacion, p = {}) {
   const auto = await evaluarPunto(+ev.lat, +ev.lon, ev.escenario || 'SSP2-4.5', ev.horizonte || 2050)
-  const revision = { ...(ev.revision || {}) }
+  // Llenado automático (tipo de edificio, modo detallado, IPp2, IPp3) sin pisar lo editado a mano
+  const lleno = llenarAutomatico(ev, p, auto)
+  const revision = { ...lleno.revision }
   const automaticos = revision._prioAuto !== false // si el equipo no ha tocado los prioritarios, se vuelven a sugerir
   if (automaticos) {
     for (const k of Object.keys(revision)) if (revision[k]?.prioritario) revision[k] = { ...revision[k], prioritario: false }
     for (const k of sugerirPrioritarios(filasPeligros(auto, revision))) revision[k] = { ...(revision[k] || {}), prioritario: true }
     revision._prioAuto = true
   }
-  return guardar(id, { automatico: auto, revision, evaluado_at: new Date().toISOString() })
+  return guardar(id, { automatico: auto, revision, impacto: lleno.impacto, carbono: lleno.carbono, evaluado_at: new Date().toISOString() })
 }
 
 function Texto({ valor, onGuardar, area, ...props }) {
@@ -57,20 +60,20 @@ function Proyecto({ p, ev, onCambio, guardarFn = guardarEvaluacion, esSede = fal
     setOpciones(null); setError(''); setEstado('Evaluando con la nueva ubicación…')
     try {
       const nuevo = await guardarFn(p.id, { direccion: dir, lat: o.lat, lon: o.lon, municipio: o.municipio, estado: o.estado, revision: { ...(ev?.revision || {}), _ubicacionAprox: !!o.aprox, _precision: o.precision, _manual: true, _geoV: 2 } })
-      onCambio(await evaluarYGuardar(p.id, nuevo, guardarFn))
+      onCambio(await evaluarYGuardar(p.id, nuevo, guardarFn, p))
     } catch (e) { setError('No se pudo guardar: ' + (e.message || e)) }
     setEstado('')
   }
   const cambiarYEvaluar = async cambios => {
     setError(''); setEstado('Reevaluando…')
-    try { const nuevo = await guardarFn(p.id, cambios); onCambio(nuevo.lat != null ? await evaluarYGuardar(p.id, nuevo, guardarFn) : nuevo) } catch (e) { setError('No se pudo evaluar: ' + (e.message || e)) }
+    try { const nuevo = await guardarFn(p.id, cambios); onCambio(nuevo.lat != null ? await evaluarYGuardar(p.id, nuevo, guardarFn, p) : nuevo) } catch (e) { setError('No se pudo evaluar: ' + (e.message || e)) }
     setEstado('')
   }
   const correr = async () => {
     if (ev?.lat == null) { setError('Primero ubica el proyecto.'); return }
     setError(''); setEstado('Consultando NASA, Banco Mundial y USGS…')
     try {
-      onCambio(await evaluarYGuardar(p.id, ev, guardarFn))
+      onCambio(await evaluarYGuardar(p.id, ev, guardarFn, p))
     } catch (e) { setError('No se pudo evaluar: ' + (e.message || e)) }
     setEstado('')
   }
@@ -78,14 +81,19 @@ function Proyecto({ p, ev, onCambio, guardarFn = guardarEvaluacion, esSede = fal
   const setRev = (id, campo, valor) => guardar({ revision: { ...(ev.revision || {}), ...(campo === 'prioritario' ? { _prioAuto: false } : {}), [id]: { ...(ev.revision?.[id] || {}), [campo]: valor } } })
   const prec = precisionDe(ev)
   const resp = ev?.revision?._cuestionario || {}
-  const setResp = (k, v) => guardar({ revision: { ...(ev.revision || {}), _cuestionario: { ...resp, [k]: v ? +v : null } } })
+  const setResp = (k, v) => guardar({ revision: { ...(ev.revision || {}), _cuestionario: { ...resp, [k]: v ? +v : null }, _cuestAuto: { ...(ev.revision?._cuestAuto || {}), [k]: false } } })
+  const cuAuto = ev?.revision?._cuestAuto || {}
+  const impAuto = ev?.impacto?._auto || {}
+  const cbAuto = ev?.carbono?._auto || {}
+  const tipo = ev?.revision?._tipo
+  const cambiarTipo = t => { const base = { ...ev, revision: { ...(ev.revision || {}), _tipo: t, _tipoManual: true }, carbono: { ...(ev.carbono || {}), _auto: Object.fromEntries(Object.entries(ev.carbono?._auto || {}).map(([k, v]) => [k, v])) } }; const l = llenarAutomatico(base, p, ev.automatico); guardar({ revision: l.revision, carbono: l.carbono }) }
   const hz = horizonteDe(ev?.automatico?.horizonte || ev?.horizonte)
   const sv = ev?.automatico?.servicios
   const ag = ev?.automatico?.clima?.agua
   const bf = brief(ev)
   const azotea = +ev?.impacto?._azoteaM2 || 0
   const cb = carbono(ev?.carbono)
-  const setCb = (campo, valor) => guardar({ carbono: { ...(ev?.carbono || {}), [campo]: valor } })
+  const setCb = (campo, valor) => guardar({ carbono: { ...(ev?.carbono || {}), [campo]: valor, _auto: { ...(ev?.carbono?._auto || {}), [campo]: false } } })
   const mapa = ev?.lat != null ? `https://www.google.com/maps?q=${ev.lat},${ev.lon}` : null
 
   return (
@@ -133,10 +141,12 @@ function Proyecto({ p, ev, onCambio, guardarFn = guardarEvaluacion, esSede = fal
               </table>
             </div>
             <details className="lv-cuest">
-              <summary>Modo detallado · datos del edificio ({CUESTIONARIO.filter(q => resp[q.id]).length} de {CUESTIONARIO.length} contestadas)</summary>
+              <summary>Modo detallado · datos del edificio ({CUESTIONARIO.filter(q => resp[q.id]).length} de {CUESTIONARIO.length} contestadas{CUESTIONARIO.some(q => cuAuto[q.id]) ? ` · ${CUESTIONARIO.filter(q => cuAuto[q.id]).length} con valor típico de ${TIPOS[tipo]?.nombre || 'su tipo'}` : ''})</summary>
+              <label className="lv-cb-c" style={{ maxWidth: 360 }}><span className="lv-lab">Tipo de edificio{ev?.revision?._tipoManual ? '' : ' · deducido del nombre'}</span>
+                <select className="input" value={tipo || ''} onChange={e => cambiarTipo(e.target.value)}>{!tipo && <option value="">—</option>}{Object.entries(TIPOS).map(([k, t]) => <option key={k} value={k}>{t.nombre}</option>)}</select></label>
               <p className="sub">Con estas respuestas la app calcula exposición, sensibilidad y capacidad adaptativa de cada peligro y anota de dónde salió cada valor. Todas son opcionales: lo que no se conteste queda en "Media" y aparece como supuesto en el brief. Lo que el equipo cambie a mano en la tabla manda.</p>
               <div className="lv-cb">{CUESTIONARIO.map(q => (
-                <label key={q.id} className="lv-cb-c"><span className="lv-lab">{q.txt}</span>
+                <label key={q.id} className="lv-cb-c"><span className="lv-lab">{q.txt}{cuAuto[q.id] && <span className="sub lv-auto"> · típico</span>}</span>
                   <select className="input" value={resp[q.id] || ''} onChange={e => setResp(q.id, e.target.value)}><option value="">Sin contestar</option>{q.op.map(([v, t]) => <option key={v} value={v}>{t}</option>)}</select></label>
               ))}</div>
             </details>
@@ -150,19 +160,20 @@ function Proyecto({ p, ev, onCambio, guardarFn = guardarEvaluacion, esSede = fal
         <p className="sub">Municipio: <b>{ev?.municipio || '—'}</b>, {ev?.estado || '—'}. Fuentes: <a href="https://www.inegi.org.mx/programas/ccpv/2020/" target="_blank" rel="noreferrer">Censo 2020</a> · <a href="https://www.inegi.org.mx/app/mapa/denue/" target="_blank" rel="noreferrer">DENUE</a> · <a href="https://www.gob.mx/conapo/documentos/indices-de-marginacion-2020-284372" target="_blank" rel="noreferrer">Marginación CONAPO</a> · <a href="https://atlasvulnerabilidad.inecc.gob.mx/" target="_blank" rel="noreferrer">Vulnerabilidad INECC</a>{mapa && <> · <a href={mapa} target="_blank" rel="noreferrer">entorno en el mapa</a></>}</p>
         {IMPACTO.map(c => (
           <div key={c.id} className="lv-imp">
-            <label className="lv-lab" htmlFor={`imp-${p.id}-${c.id}`}>{c.nombre}</label>
+            <label className="lv-lab" htmlFor={`imp-${p.id}-${c.id}`}>{c.nombre}{impAuto[c.id] && <span className="sub lv-auto"> · automático (puedes editarlo)</span>}</label>
             {c.id === 'infraestructura' && sv && <p className="sub">Automático: en {sv.radio} m hay {sv.total} lugares con nombre ({USOS.map(u => `${sv.porUso[u.id]} ${u.nombre.toLowerCase()}`).join(', ')}) y {sv.paradas400} paradas de transporte a menos de 400 m{sv.rieles800 ? `, ${sv.rieles800} estaciones de riel a menos de 800 m` : ''}. Detalle en "Ubicación y transporte".</p>}
-            <Texto area id={`imp-${p.id}-${c.id}`} rows={3} valor={ev?.impacto?.[c.id]} placeholder={c.guia} onGuardar={v => guardar({ impacto: { ...(ev?.impacto || {}), [c.id]: v } })} />
+            <Texto area id={`imp-${p.id}-${c.id}`} rows={3} valor={ev?.impacto?.[c.id]} placeholder={c.guia} onGuardar={v => guardar({ impacto: { ...(ev?.impacto || {}), [c.id]: v, _auto: { ...impAuto, [c.id]: false } } })} />
           </div>
         ))}
       </details>
 
       <details className="ix-sub">
         <summary><span>IPp3 · Evaluación de carbono</span><span className="sub">{cb.anual > 0 ? `${fmtT(cb.anual)} tCO2e/año operativas` : 'sin consumos'}</span></summary>
+        {Object.values(cbAuto).some(Boolean) && <p className="sub lv-auto">Valores automáticos: consumos típicos de {TIPOS[tipo]?.nombre || 'este tipo de edificio'}{ev?.carbono?._areaFuente ? `; área de la ${ev.carbono._areaFuente.charAt(0).toLowerCase()}${ev.carbono._areaFuente.slice(1)}` : ''}. Sustitúyelos por la simulación energética cuando exista.</p>}
         <p className="sub">La proyección oficial a 25 años la entrega USGBC con EAp1, EAp5 y MRp2; esto es un cálculo indicativo para planear. Factor de la red: <a href={FESEN.url} target="_blank" rel="noreferrer">{FESEN.valor} {FESEN.unidad}</a> ({FESEN.fuente}).</p>
         <div className="lv-cb">
           {[['areaM2', 'Área del proyecto (m²)'], ['kwh', 'Electricidad (kWh/año)'], ['gasM3', 'Gas natural (m³/año)'], ['refrigeranteKg', 'Carga de refrigerante (kg)'], ['gwp', 'GWP del refrigerante'], ['fugaPct', 'Fuga anual (%)']].map(([k, t]) => (
-            <label key={k} className="lv-cb-c"><span className="lv-lab">{t}</span><Texto valor={ev?.carbono?.[k]} inputMode="decimal" placeholder={k === 'fugaPct' ? '2' : '0'} onGuardar={v => setCb(k, v)} /></label>
+            <label key={k} className="lv-cb-c"><span className="lv-lab">{t}{cbAuto[k] && <span className="sub lv-auto"> · estimado</span>}</span><Texto valor={ev?.carbono?.[k]} inputMode="decimal" placeholder={k === 'fugaPct' ? '2' : '0'} onGuardar={v => setCb(k, v)} /></label>
           ))}
         </div>
         <div className="ix-figs lv-figs">
@@ -236,7 +247,7 @@ function Sedes({ p, sedes, onSede, onQuitar, onNueva }) {
       s = await guardarSede(s.id, { lat: o.lat, lon: o.lon, municipio: o.municipio, estado: o.estado, revision: { _precision: o.precision, _ubicacionAprox: !!o.aprox, _manual: true, _geoV: GEOV } })
       onSede(s)
       setEstado('Evaluando la sede…')
-      onSede(await evaluarYGuardar(s.id, s, guardarSede))
+      onSede(await evaluarYGuardar(s.id, s, guardarSede, { ...p, name: `${p.name} · ${s.nombre}` }))
       setNombre(''); setDir('')
     } catch (e) { setError('No se pudo agregar: ' + (e.message || e)) }
     setEstado('')
@@ -308,7 +319,7 @@ export default function LeedV5() {
   // Sedes: se ubican (una vez) y se evalúan solas igual que los proyectos
   const evaluarSedes = async () => {
     const todas = lista.flatMap(p => sedesRef.current[p.id] || [])
-    const pend = todas.filter(s => (s.lat != null && (!s.evaluado_at || s.automatico?.clima?.agua === undefined)) || (s.lat == null && s.direccion?.trim() && s.revision?._geoV !== GEOV))
+    const pend = todas.filter(s => (s.lat != null && (!s.evaluado_at || s.automatico?.clima?.agua === undefined || s.automatico?.municipio === undefined)) || (s.lat == null && s.direccion?.trim() && s.revision?._geoV !== GEOV))
     let ok = 0
     for (const [k, s0] of pend.entries()) {
       setLote(`Sedes ${k + 1} de ${pend.length}: ${s0.nombre}`)
@@ -320,7 +331,8 @@ export default function LeedV5() {
           actualizarSede(s)
           if (!o) continue
         }
-        actualizarSede(await evaluarYGuardar(s.id, s, guardarSede))
+        const padre = lista.find(x => x.id === s.project_id) || {}
+        actualizarSede(await evaluarYGuardar(s.id, s, guardarSede, { ...padre, name: `${padre.name || ''} · ${s.nombre}` }))
         ok++
       } catch (e) { console.error(s0.nombre, e) }
     }
@@ -334,7 +346,7 @@ export default function LeedV5() {
     if (ev?.lat != null && fueraDeMexico(p.location)) return true // quedó mal ubicado en México: se limpia
     if (!ev?.revision?._manual && ev?.revision?._geoV !== GEOV && p.location?.trim()) return true
     if (ev?.lat == null && ev?.revision?._geoV === GEOV) return false // ya se intentó con este buscador y no se pudo ubicar
-    return !ev?.evaluado_at || ev.automatico?.clima?.elevacionCelda === undefined || ev.automatico?.clima?.agua === undefined
+    return !ev?.evaluado_at || ev.automatico?.clima?.elevacionCelda === undefined || ev.automatico?.clima?.agua === undefined || ev.automatico?.municipio === undefined
   }
   // Retroactivo: ubica (con la ubicación capturada en el proyecto) y evalúa todos los que falten
   const evaluarTodos = async () => {
@@ -356,7 +368,7 @@ export default function LeedV5() {
           if (o && yaUbicado && km(o, ev) > 1) mejorados++
           if (o) ev = await guardarEvaluacion(p.id, { direccion: p.location, lat: o.lat, lon: o.lon, municipio: o.municipio, estado: o.estado, revision: { ...(ev?.revision || {}), _ubicacionAprox: !!o.aprox, _precision: o.precision, _multisede: !!o.multisede, _geoV: GEOV } })
         }
-        actualizar(await evaluarYGuardar(p.id, ev))
+        actualizar(await evaluarYGuardar(p.id, ev, guardarEvaluacion, p))
         ok++
       } catch (e) { console.error(p.name, e) }
     }
