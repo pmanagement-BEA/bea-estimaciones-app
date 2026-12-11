@@ -7,7 +7,7 @@ import { cargarExcelJS, cargarJSZip } from '../lib/cargarModulo'
 import { exportarOficiales } from '../lib/plantillasUSGBC'
 import {
   servicios as buscarServicios, ESCENARIOS, HORIZONTES, horizonteDe, CUESTIONARIO, USOS, MESES, brief, FESEN, IMPACTO, BIBLIOTECA, PRECISION_TXT, fueraDeMexico, ubicar, evaluarPunto, filasPeligros, sugerirPrioritarios,
-  nivelTxt, carbono, cargarEvaluaciones, guardarEvaluacion, exportarExcel,
+  nivelTxt, carbono, cargarEvaluaciones, guardarEvaluacion, exportarExcel, cargarSedes, guardarSede, crearSede, borrarSede,
 } from '../lib/leedv5'
 
 const espera = ms => new Promise(r => setTimeout(r, ms))
@@ -20,7 +20,7 @@ const km = (a, b) => Math.hypot((a.lat - b.lat) * 111, (a.lon - b.lon) * 111 * M
 const GEOV = 4 // versión del buscador; al subirla se reubican una vez los proyectos que nadie ubicó a mano
 const PREC = { exacta: 4, calle: 3, colonia: 2, municipio: 1 }
 const precisionDe = ev => ev?.revision?._precision || (ev?.revision?._ubicacionAprox ? 'municipio' : null)
-async function evaluarYGuardar(id, ev) {
+async function evaluarYGuardar(id, ev, guardar = guardarEvaluacion) {
   const auto = await evaluarPunto(+ev.lat, +ev.lon, ev.escenario || 'SSP2-4.5', ev.horizonte || 2050)
   const revision = { ...(ev.revision || {}) }
   const automaticos = revision._prioAuto !== false // si el equipo no ha tocado los prioritarios, se vuelven a sugerir
@@ -29,7 +29,7 @@ async function evaluarYGuardar(id, ev) {
     for (const k of sugerirPrioritarios(filasPeligros(auto, revision))) revision[k] = { ...(revision[k] || {}), prioritario: true }
     revision._prioAuto = true
   }
-  return guardarEvaluacion(id, { automatico: auto, revision, evaluado_at: new Date().toISOString() })
+  return guardar(id, { automatico: auto, revision, evaluado_at: new Date().toISOString() })
 }
 
 function Texto({ valor, onGuardar, area, ...props }) {
@@ -39,14 +39,14 @@ function Texto({ valor, onGuardar, area, ...props }) {
   return <C className="input" value={v} onChange={e => setV(e.target.value)} onBlur={() => String(v) !== String(valor ?? '') && onGuardar(v)} {...props} />
 }
 
-function Proyecto({ p, ev, onCambio }) {
+function Proyecto({ p, ev, onCambio, guardarFn = guardarEvaluacion, esSede = false }) {
   const [dir, setDir] = useState(ev?.direccion || p.location || '')
   const [opciones, setOpciones] = useState(null)
   const [estado, setEstado] = useState('')
   const [error, setError] = useState('')
   const guardar = async cambios => {
     setError('')
-    try { onCambio(await guardarEvaluacion(p.id, cambios)) } catch (e) { setError('No se pudo guardar: ' + (e.message || e)) }
+    try { onCambio(await guardarFn(p.id, cambios)) } catch (e) { setError('No se pudo guardar: ' + (e.message || e)) }
   }
   const buscar = async () => {
     setError(''); setEstado('Buscando…')
@@ -56,21 +56,21 @@ function Proyecto({ p, ev, onCambio }) {
   const elegir = async o => {
     setOpciones(null); setError(''); setEstado('Evaluando con la nueva ubicación…')
     try {
-      const nuevo = await guardarEvaluacion(p.id, { direccion: dir, lat: o.lat, lon: o.lon, municipio: o.municipio, estado: o.estado, revision: { ...(ev?.revision || {}), _ubicacionAprox: !!o.aprox, _precision: o.precision, _manual: true, _geoV: 2 } })
-      onCambio(await evaluarYGuardar(p.id, nuevo))
+      const nuevo = await guardarFn(p.id, { direccion: dir, lat: o.lat, lon: o.lon, municipio: o.municipio, estado: o.estado, revision: { ...(ev?.revision || {}), _ubicacionAprox: !!o.aprox, _precision: o.precision, _manual: true, _geoV: 2 } })
+      onCambio(await evaluarYGuardar(p.id, nuevo, guardarFn))
     } catch (e) { setError('No se pudo guardar: ' + (e.message || e)) }
     setEstado('')
   }
   const cambiarYEvaluar = async cambios => {
     setError(''); setEstado('Reevaluando…')
-    try { const nuevo = await guardarEvaluacion(p.id, cambios); onCambio(nuevo.lat != null ? await evaluarYGuardar(p.id, nuevo) : nuevo) } catch (e) { setError('No se pudo evaluar: ' + (e.message || e)) }
+    try { const nuevo = await guardarFn(p.id, cambios); onCambio(nuevo.lat != null ? await evaluarYGuardar(p.id, nuevo, guardarFn) : nuevo) } catch (e) { setError('No se pudo evaluar: ' + (e.message || e)) }
     setEstado('')
   }
   const correr = async () => {
     if (ev?.lat == null) { setError('Primero ubica el proyecto.'); return }
     setError(''); setEstado('Consultando NASA, Banco Mundial y USGS…')
     try {
-      onCambio(await evaluarYGuardar(p.id, ev))
+      onCambio(await evaluarYGuardar(p.id, ev, guardarFn))
     } catch (e) { setError('No se pudo evaluar: ' + (e.message || e)) }
     setEstado('')
   }
@@ -92,7 +92,7 @@ function Proyecto({ p, ev, onCambio }) {
     <div className="ix-body lv">
       {error && <div className="dsp-error">{error}</div>}
       <div className="lv-ubica">
-        <label className="lv-lab" htmlFor={'dir-' + p.id}>Dirección del predio</label>
+        <label className="lv-lab" htmlFor={'dir-' + p.id}>{esSede ? 'Dirección de la sede' : 'Dirección del predio'}</label>
         <div className="lv-fila">
           <input id={'dir-' + p.id} className="input" value={dir} onChange={e => setDir(e.target.value)} placeholder="Calle y número, colonia, ciudad, estado · o coordenadas · o liga de Google Maps" />
           <button className="btn btn-outline" type="button" onClick={buscar} disabled={!dir.trim()}>Ubicar</button>
@@ -103,7 +103,7 @@ function Proyecto({ p, ev, onCambio }) {
         {opciones && opciones.length > 0 && <ul className="lv-opciones">{opciones.map((o, k) => <li key={k}><button type="button" className="dsp-link" onClick={() => elegir(o)}>{o.nombre}</button><span className={'sub' + (o.aprox ? ' lv-aprox' : '')}> · {PRECISION_TXT[o.precision]}</span></li>)}</ul>}
         <p className="sub">{ev?.lat != null ? <>Ubicado{prec ? <span className={PREC[prec] < 3 ? 'lv-aprox' : ''}> · {PRECISION_TXT[prec]}</span> : ''} en {ev.municipio || '—'}, {ev.estado || '—'} ({(+ev.lat).toFixed(4)}, {(+ev.lon).toFixed(4)}) · <a href={mapa} target="_blank" rel="noreferrer">ver en el mapa</a></> : 'Sin ubicar todavía.'}{estado && ` · ${estado}`}{ev?.evaluado_at && ` · evaluado ${new Date(ev.evaluado_at).toLocaleString('es-MX', { dateStyle: 'medium', timeStyle: 'short' })}`}</p>
         {fueraDeMexico(dir) && <p className="sub lv-aprox">Proyecto fuera de México: las fuentes de esta sección son de México. Para EUA usa Site Signal de Green Badger (gratis, pestaña Biblioteca).</p>}
-        {ev?.revision?._multisede && <p className="sub lv-aprox">Proyecto con varias sedes: se evaluó la primera. Cada sede debería tener su propia evaluación.</p>}
+        {!esSede && ev?.revision?._multisede && <p className="sub lv-aprox">Proyecto con varias sedes: esta evaluación es de la primera. Cada sede tiene la suya en el apartado "Sedes" de este proyecto (y en la pestaña Multisede).</p>}
         {ev?.lat != null && PREC[prec] < 3 && <p className="sub lv-aprox">La ubicación es aproximada (el proyecto solo tiene la ciudad capturada): puede tomar la celda de clima vecina y la elevación equivocada. Para que sea exacta, en Google Maps da clic derecho sobre el predio, copia las coordenadas y pégalas arriba (o pega la liga), y dale Ubicar.</p>}
       </div>
 
@@ -221,28 +221,111 @@ function Proyecto({ p, ev, onCambio }) {
   )
 }
 
+function Sedes({ p, sedes, onSede, onQuitar, onNueva }) {
+  const [nombre, setNombre] = useState('')
+  const [dir, setDir] = useState('')
+  const [estado, setEstado] = useState('')
+  const [error, setError] = useState('')
+  const agregar = async () => {
+    setError(''); setEstado('Agregando y ubicando la sede…')
+    try {
+      let s = await crearSede(p.id, nombre.trim(), dir.trim(), sedes.length)
+      onNueva(s)
+      const [o] = await ubicar(dir.trim())
+      if (!o) { setError('Sede agregada, pero no encontré la dirección: ábrela y pega coordenadas o una liga de Google Maps.'); setEstado(''); setNombre(''); setDir(''); return }
+      s = await guardarSede(s.id, { lat: o.lat, lon: o.lon, municipio: o.municipio, estado: o.estado, revision: { _precision: o.precision, _ubicacionAprox: !!o.aprox, _manual: true, _geoV: GEOV } })
+      onSede(s)
+      setEstado('Evaluando la sede…')
+      onSede(await evaluarYGuardar(s.id, s, guardarSede))
+      setNombre(''); setDir('')
+    } catch (e) { setError('No se pudo agregar: ' + (e.message || e)) }
+    setEstado('')
+  }
+  const quitar = async s => {
+    if (!window.confirm(`¿Quitar la sede "${s.nombre}" y su evaluación? No se puede deshacer.`)) return
+    try { await borrarSede(s.id); onQuitar(s) } catch (e) { setError('No se pudo quitar: ' + (e.message || e)) }
+  }
+  return (
+    <div className="lv-sedes">
+      {error && <div className="dsp-error">{error}</div>}
+      {sedes.map(s => {
+        const filas = s.automatico?.clima ? filasPeligros(s.automatico, s.revision) : null
+        const prio = filas ? filas.filter(f => f.prioritario).map(f => f.nombre.split(' (')[0]).join(', ') : ''
+        return (
+          <details key={s.id} className="ix-det lv-sede">
+            <summary>
+              <span><b>{s.nombre || 'Sede'}</b> <span className="sub">· {s.municipio ? `${s.municipio}, ${s.estado}` : s.direccion || 'sin ubicación'}</span></span>
+              <span className={`ix-pill ${s.evaluado_at ? 'ok' : 'sin'}`}>{s.evaluado_at ? `Prioritarios: ${prio || '—'}` : 'Sin evaluar'}</span>
+            </summary>
+            <Proyecto p={{ ...p, id: s.id, name: `${p.name} · ${s.nombre}`, location: s.direccion }} ev={s} onCambio={onSede} guardarFn={guardarSede} esSede />
+            <div className="ix-tools" style={{ justifyContent: 'flex-start' }}><button className="btn btn-outline" type="button" onClick={() => quitar(s)}>Quitar esta sede</button></div>
+          </details>
+        )
+      })}
+      <div className="lv-sede-nueva">
+        <span className="lv-lab">Agregar sede</span>
+        <div className="lv-fila">
+          <input className="input" value={nombre} onChange={e => setNombre(e.target.value)} placeholder="Nombre (p. ej. Aeropuerto de Mazatlán, Sucursal Las Torres)" aria-label="Nombre de la sede" />
+          <input className="input" value={dir} onChange={e => setDir(e.target.value)} placeholder="Dirección, coordenadas o liga de Google Maps" aria-label="Dirección de la sede" />
+          <button className="btn btn-primary" type="button" disabled={!nombre.trim() || !dir.trim() || !!estado} onClick={agregar}>Agregar y evaluar</button>
+        </div>
+        {estado && <p className="sub">{estado}</p>}
+      </div>
+    </div>
+  )
+}
+
 export default function LeedV5() {
   const [tab, setTab] = useState('proyectos')
   const [proyectos, setProyectos] = useState(null)
   const [evs, setEvs] = useState({})
+  const [sedes, setSedes] = useState({})
   const [soloLeed, setSoloLeed] = useState(true)
   const [busca, setBusca] = useState('')
   const [lote, setLote] = useState('')
   const [error, setError] = useState('')
 
   const cargar = useCallback(async () => {
-    const [{ data, error: e }, ev] = await Promise.all([
+    const [{ data, error: e }, ev, sd] = await Promise.all([
       supabase.from('projects').select('id, name, client, location, status, service_type').order('name'),
       cargarEvaluaciones(),
+      cargarSedes(),
     ])
     if (e) { setError(e.message); return }
     setProyectos((data || []).filter(p => p.status === 'Activo'))
     setEvs(ev)
+    setSedes(sd)
   }, [])
   useEffect(() => { cargar() }, [cargar])
 
   const lista = useMemo(() => (proyectos || []).filter(p => (!soloLeed || esLeed(p)) && (!busca || `${p.name} ${p.client} ${p.location}`.toLowerCase().includes(busca.toLowerCase()))), [proyectos, soloLeed, busca])
   const actualizar = ev => setEvs(s => ({ ...s, [ev.project_id]: ev }))
+  const actualizarSede = sd => setSedes(m => ({ ...m, [sd.project_id]: (m[sd.project_id] || []).some(x => x.id === sd.id) ? m[sd.project_id].map(x => (x.id === sd.id ? sd : x)) : [...(m[sd.project_id] || []), sd] }))
+  const quitarSede = sd => setSedes(m => ({ ...m, [sd.project_id]: (m[sd.project_id] || []).filter(x => x.id !== sd.id) }))
+  const esMultisede = p => (sedes[p.id] || []).length > 0 || !!evs[p.id]?.revision?._multisede
+  const sedesRef = useRef(sedes)
+  useEffect(() => { sedesRef.current = sedes }, [sedes])
+  // Sedes: se ubican (una vez) y se evalúan solas igual que los proyectos
+  const evaluarSedes = async () => {
+    const todas = lista.flatMap(p => sedesRef.current[p.id] || [])
+    const pend = todas.filter(s => (s.lat != null && (!s.evaluado_at || s.automatico?.clima?.agua === undefined)) || (s.lat == null && s.direccion?.trim() && s.revision?._geoV !== GEOV))
+    let ok = 0
+    for (const [k, s0] of pend.entries()) {
+      setLote(`Sedes ${k + 1} de ${pend.length}: ${s0.nombre}`)
+      try {
+        let s = s0
+        if (s.lat == null) {
+          const [o] = await ubicar(s.direccion)
+          s = await guardarSede(s.id, o ? { lat: o.lat, lon: o.lon, municipio: o.municipio, estado: o.estado, revision: { ...(s.revision || {}), _precision: o.precision, _ubicacionAprox: !!o.aprox, _geoV: GEOV } } : { revision: { ...(s.revision || {}), _geoV: GEOV } })
+          actualizarSede(s)
+          if (!o) continue
+        }
+        actualizarSede(await evaluarYGuardar(s.id, s, guardarSede))
+        ok++
+      } catch (e) { console.error(s0.nombre, e) }
+    }
+    if (pend.length) setLote(`Listo: ${ok} de ${pend.length} sedes evaluadas.`)
+  }
 
   // Pendiente: sin evaluar, evaluado antes de la elevación del predio, o ubicado con el buscador anterior
   const necesita = p => {
@@ -295,7 +378,16 @@ export default function LeedV5() {
       try { actualizar(await guardarEvaluacion(p.id, { automatico: { ...ev.automatico, servicios: sv, serviciosIntento: new Date().toISOString() } })) } catch (e) { console.error(e) }
       await espera(2000)
     }
-    if (faltan.length) setLote(`Listo: servicios cercanos de ${ok} de ${faltan.length} proyectos${ok < faltan.length ? ' (los demás se reintentan solos más tarde)' : ''}.`)
+    const sfaltan = lista.flatMap(p => sedesRef.current[p.id] || []).filter(s => s.automatico?.clima && s.lat != null && !s.automatico.servicios && (!s.automatico.serviciosIntento || Date.now() - new Date(s.automatico.serviciosIntento) > 6 * 3600e3))
+    for (const [k, s] of sfaltan.entries()) {
+      setLote(`Servicios cercanos (sedes) ${k + 1} de ${sfaltan.length}: ${s.nombre}`)
+      const sv = await buscarServicios(+s.lat, +s.lon).catch(() => null)
+      if (sv) ok++
+      try { actualizarSede(await guardarSede(s.id, { automatico: { ...s.automatico, servicios: sv, serviciosIntento: new Date().toISOString() } })) } catch (e) { console.error(e) }
+      await espera(2000)
+    }
+    const total = faltan.length + sfaltan.length
+    if (total) setLote(`Listo: servicios cercanos de ${ok} de ${total}${ok < total ? ' (los demás se reintentan solos más tarde)' : ''}.`)
   }
 
   // Automático: al abrir la sección se evalúan solos los proyectos activos que todavía no tienen evaluación
@@ -303,7 +395,7 @@ export default function LeedV5() {
   useEffect(() => {
     if (autoHecho || !proyectos || evs._sinTabla) return
     setAutoHecho(true)
-    ;(async () => { if (lista.some(necesita)) await evaluarTodos(); await espera(800); await completarServicios() })()
+    ;(async () => { if (lista.some(necesita)) await evaluarTodos(); await espera(800); await evaluarSedes(); await espera(800); await completarServicios() })()
   }, [proyectos, evs, lista, autoHecho]) // eslint-disable-line react-hooks/exhaustive-deps
 
   const conUbicacion = lista.filter(p => evs[p.id]?.lat != null || p.location?.trim()).length
@@ -318,7 +410,7 @@ export default function LeedV5() {
         </div>
       </div>
       <div className="tabs" role="tablist">
-        {[['proyectos', 'Proyectos'], ['biblioteca', 'Biblioteca LEED v5']].map(([k, t]) => <div key={k} role="tab" tabIndex={0} aria-selected={tab === k} className={`tab${tab === k ? ' active' : ''}`} onClick={() => setTab(k)} onKeyDown={e => e.key === 'Enter' && setTab(k)}>{t}</div>)}
+        {[['proyectos', 'Proyectos'], ['multisede', `Multisede${proyectos ? ` (${lista.filter(esMultisede).length})` : ''}`], ['biblioteca', 'Biblioteca LEED v5']].map(([k, t]) => <div key={k} role="tab" tabIndex={0} aria-selected={tab === k} className={`tab${tab === k ? ' active' : ''}`} onClick={() => setTab(k)} onKeyDown={e => e.key === 'Enter' && setTab(k)}>{t}</div>)}
       </div>
       {error && <div className="card dsp-error">{error}</div>}
       {evs._sinTabla && <div className="card dsp-error">Falta correr en Supabase <code>supabase/migration_2026_12_leed_v5.sql</code>.</div>}
@@ -345,8 +437,9 @@ export default function LeedV5() {
             <button className="btn btn-outline" type="button" onClick={evaluarTodos} disabled={!!lote && !lote.startsWith('Listo')}>Evaluar pendientes</button>
             {lote && <span className="sub">{lote}</span>}
           </div>
+          {tab === 'multisede' && <p className="sub">Proyectos con varias ubicaciones (portafolios, sucursales, aeropuertos). Cada sede tiene su propia evaluación, que se hace sola al agregarla. Para marcar otro proyecto como multisede, ábrelo en la pestaña Proyectos y agrégale sedes.</p>}
           <section className="card ix-sec">
-            {lista.map(p => {
+            {(tab === 'multisede' ? lista.filter(esMultisede) : lista).map(p => {
               const ev = evs[p.id]
               const filas = ev?.automatico?.clima ? filasPeligros(ev.automatico, ev.revision) : null
               const prio = filas ? filas.filter(f => f.prioritario).map(f => f.nombre.split(' (')[0]).join(', ') : ''
@@ -354,13 +447,26 @@ export default function LeedV5() {
                 <details key={p.id} className="ix-det">
                   <summary>
                     <span><b>{p.name}</b> <span className="sub">· {p.client || '—'} · {ev?.municipio || p.location || 'sin ubicación'}</span></span>
-                    <span className={`ix-pill ${ev?.evaluado_at ? 'ok' : 'sin'}`}>{ev?.evaluado_at ? `Prioritarios: ${prio || '—'}` : 'Sin evaluar'}</span>
+                    {(sedes[p.id] || []).length
+                      ? <span className="ix-pill ok">{sedes[p.id].length} sedes · {sedes[p.id].filter(s => s.evaluado_at).length} evaluadas</span>
+                      : <span className={`ix-pill ${ev?.evaluado_at ? 'ok' : 'sin'}`}>{ev?.evaluado_at ? `Prioritarios: ${prio || '—'}` : 'Sin evaluar'}</span>}
                   </summary>
-                  <Proyecto p={p} ev={ev} onCambio={actualizar} />
+                  {(sedes[p.id] || []).length > 0 ? (
+                    <div className="ix-body">
+                      <p className="sub">Proyecto con {sedes[p.id].length} sedes: cada una tiene su propia evaluación y sus formatos oficiales.</p>
+                      <Sedes p={p} sedes={sedes[p.id]} onSede={actualizarSede} onQuitar={quitarSede} onNueva={actualizarSede} />
+                      <details className="ix-sub"><summary><span>Evaluación con la ubicación capturada en Estimaciones</span><span className="sub">{ev?.municipio || p.location || '—'}</span></summary><Proyecto p={p} ev={ev} onCambio={actualizar} /></details>
+                    </div>
+                  ) : (
+                    <>
+                      <Proyecto p={p} ev={ev} onCambio={actualizar} />
+                      <div className="ix-body"><details className="ix-sub" open={tab === 'multisede'}><summary><span>Sedes · si el proyecto tiene varias ubicaciones</span><span className="sub">ninguna</span></summary><Sedes p={p} sedes={[]} onSede={actualizarSede} onQuitar={quitarSede} onNueva={actualizarSede} /></details></div>
+                    </>
+                  )}
                 </details>
               )
             })}
-            {!lista.length && <p className="sub">No hay proyectos activos con ese filtro.</p>}
+            {!(tab === 'multisede' ? lista.filter(esMultisede) : lista).length && <p className="sub">No hay proyectos con ese filtro.</p>}
           </section>
           <p className="dsp-nota">Datos: NASA POWER (clima diario 1995–2024 del punto), Banco Mundial CCKP CMIP6 (cambio por escenario y vida útil, nivel país), OpenStreetMap (ubicación, servicios y transporte), Open-Elevation (elevación del predio), USGS (sismos), SEMARNAT/CRE (FESEN 2024). Es un prellenado: el equipo revisa y ajusta antes de subirlo a LEED Online. Lista de peligros según IPp1 de LEED v5 BD+C.</p>
         </>
