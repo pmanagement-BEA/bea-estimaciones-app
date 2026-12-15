@@ -365,6 +365,17 @@ input[type="checkbox"]{width:16px;height:16px;cursor:pointer;accent-color:var(--
 .filtros-proy{display:flex;gap:10px;flex-wrap:wrap;align-items:center;padding:10px 14px}
 .filtros-proy label{font-size:12px;display:flex;gap:6px;align-items:center}
 .selector-mes{display:flex;gap:8px;align-items:center;flex-wrap:wrap;margin-bottom:12px}
+/* Ventana obligatoria para checar entrada */
+.checada-obligatoria{z-index:3000;backdrop-filter:blur(4px)}
+.modal-rh.obligatoria{max-width:440px;text-align:center}
+.modal-rh.obligatoria .cuerpo{display:flex;flex-direction:column;align-items:center;gap:10px;padding:28px 26px 20px}
+.modal-rh.obligatoria h2{margin:0;font-size:21px;color:var(--navy)}
+.modal-rh.obligatoria .sub{margin:0;font-size:14px;color:var(--text-soft);line-height:1.5}
+.icono-checada{font-size:40px;line-height:1}
+.modal-rh.obligatoria .aviso-corto{font-size:12.5px;color:var(--text-soft);background:var(--surface);border:1px solid var(--border);border-radius:8px;padding:10px 12px;text-align:left;line-height:1.45}
+.modal-rh.obligatoria .aviso-corto .ubic-chk{margin-top:6px;font-size:13px}
+.btn-checar.grande{width:100%;justify-content:center;font-size:17px;padding:14px 18px;margin-top:6px}
+.salir-obligatoria{font-size:12.5px;color:var(--text-muted);background:none;border:0;cursor:pointer;text-decoration:underline;margin-top:4px}
 /* Checador amigable: mensaje de hoy, semana y atajos */
 .mensaje-hoy{margin:12px 0 4px;padding:12px 16px;border-radius:10px;background:var(--surface);border:1px solid var(--border);font-size:15px;color:var(--text)}
 .aviso-chk.accion .link,.aviso-chk.info .link{margin-left:6px}

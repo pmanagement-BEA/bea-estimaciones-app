@@ -122,6 +122,7 @@ function MiChecador({ email, nombre, nombrePorEmail, irA }) {
     try { setDatos(await cargarChecadas({ desde, hasta, email })) } catch (e) { toast('No se pudo cargar: ' + e.message, true); setDatos({ checadas: [], ediciones: [], ausencias: [] }) }
   }
   useEffect(() => { setDatos(null); cargar() }, [email, desde, hasta])
+  useEffect(() => { const f = () => cargar(); window.addEventListener('bea:checada', f); return () => window.removeEventListener('bea:checada', f) }, [email, desde, hasta])
 
   const [aviso, setAviso] = useState(undefined) // undefined: cargando · null: falta aceptarlo · { ubicacion }
   const [pidiendoAviso, setPidiendoAviso] = useState(false)
@@ -135,7 +136,7 @@ function MiChecador({ email, nombre, nombrePorEmail, irA }) {
       toast(`${data?.salida ? `Salida a las ${hora(data.salida)}` : `Entrada a las ${hora(data?.entrada || new Date())}`} ✓${acepto.ubicacion && !conUbicacion ? ' (sin ubicación: el navegador no la dio)' : ''}`)
     } catch (e) { toast('No se pudo checar: ' + e.message, true) }
     setChecando(false)
-    cargar()
+    window.dispatchEvent(new Event('bea:checada'))
   }
   async function aceptarAviso(ubicacion) {
     await guardarConsentimiento(email, ubicacion)
