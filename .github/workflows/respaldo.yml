@@ -1,0 +1,83 @@
+name: Respaldo nocturno (base de datos y archivos)
+
+# Cada noche (3:00 a. m. de Monterrey) guarda un respaldo CIFRADO de la base de Supabase y de sus archivos.
+# Queda como "artifact" del workflow por 90 días. El repositorio es público: por eso el respaldo se cifra con
+# BACKUP_PASSPHRASE y sin esa contraseña no sirve de nada. Configuración y cómo restaurar: docs/RESPALDOS.md
+on:
+  schedule:
+    - cron: '0 9 * * *'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: respaldo
+  cancel-in-progress: false
+
+jobs:
+  respaldo:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    env:
+      DB_URL: ${{ secrets.SUPABASE_DB_URL }}
+      PASS: ${{ secrets.BACKUP_PASSPHRASE }}
+    steps:
+      - name: Revisar que estén los secretos
+        id: listo
+        run: |
+          if [ -z "$DB_URL" ] || [ -z "$PASS" ]; then
+            echo "::warning::Faltan los secretos SUPABASE_DB_URL y/o BACKUP_PASSPHRASE. Ver docs/RESPALDOS.md. No se hizo respaldo."
+            echo "ok=false" >> "$GITHUB_OUTPUT"
+          else
+            echo "ok=true" >> "$GITHUB_OUTPUT"
+          fi
+
+      - name: Checkout
+        if: steps.listo.outputs.ok == 'true'
+        uses: actions/checkout@v4
+
+      - name: Respaldar la base (pg_dump)
+        if: steps.listo.outputs.ok == 'true'
+        run: |
+          mkdir -p respaldo
+          docker run --rm -e DB_URL -v "$PWD/respaldo:/out" postgres:17 \
+            sh -c 'pg_dump "$DB_URL" --format=custom --no-owner --no-privileges --schema=public --schema=auth --schema=storage --file=/out/base.dump'
+          docker run --rm -e DB_URL -v "$PWD/respaldo:/out" postgres:17 \
+            sh -c 'pg_dump "$DB_URL" --schema-only --no-owner --no-privileges --schema=public --file=/out/esquema.sql'
+          ls -la respaldo
+
+      - name: Setup Node
+        if: steps.listo.outputs.ok == 'true'
+        uses: actions/setup-node@v4
+        with:
+          node-version: 20
+          cache: npm
+
+      - name: Respaldar archivos (Storage)
+        if: steps.listo.outputs.ok == 'true'
+        env:
+          SUPABASE_URL: ${{ secrets.VITE_SUPABASE_URL }}
+          SUPABASE_SERVICE_ROLE_KEY: ${{ secrets.SUPABASE_SERVICE_ROLE_KEY }}
+        run: |
+          npm ci --ignore-scripts
+          node scripts/respaldo/storage.mjs respaldo/storage
+
+      - name: Empaquetar y cifrar
+        if: steps.listo.outputs.ok == 'true'
+        run: |
+          FECHA=$(TZ=America/Monterrey date +%Y-%m-%d)
+          tar -czf "bea-respaldo-$FECHA.tar.gz" respaldo
+          gpg --batch --yes --symmetric --cipher-algo AES256 --passphrase "$PASS" -o "bea-respaldo-$FECHA.tar.gz.gpg" "bea-respaldo-$FECHA.tar.gz"
+          rm -rf respaldo "bea-respaldo-$FECHA.tar.gz"
+          echo "ARCHIVO=bea-respaldo-$FECHA.tar.gz.gpg" >> "$GITHUB_ENV"
+          ls -la *.gpg
+
+      - name: Guardar el respaldo cifrado (90 días)
+        if: steps.listo.outputs.ok == 'true'
+        uses: actions/upload-artifact@v4
+        with:
+          name: ${{ env.ARCHIVO }}
+          path: ${{ env.ARCHIVO }}
+          retention-days: 90
+          if-no-files-found: error
