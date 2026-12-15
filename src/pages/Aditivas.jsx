@@ -1,6 +1,7 @@
 import { useState, useEffect } from 'react'
 import { useNavigate, useParams } from 'react-router-dom'
 import { supabase } from '../lib/supabase'
+import ChipProyecto from '../components/ChipProyecto'
 import { toast } from '../components/Toast'
 import Modal from '../components/Modal'
 import { fmtMoney, fmtDate } from '../utils/format'
@@ -109,7 +110,7 @@ export default function Aditivas() {
       <div className="page-header">
         <div>
           <h1 className="page-title">Aditivas <span className="accent">{project.name}</span></h1>
-          <div className="page-subtitle">Cobros adicionales por extensión de alcance · {project.client}</div>
+          <div className="page-subtitle"><ChipProyecto proyecto={project} /> Cobros adicionales por extensión de alcance · {project.client}</div>
         </div>
         <div className="flex" style={{ flexWrap: 'wrap', gap: 8 }}>
           <button className="btn btn-primary" onClick={() => navigate(`/projects/${id}/aditivas/new`)}>+ Nueva Aditiva</button>

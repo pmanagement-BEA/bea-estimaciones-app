@@ -5,6 +5,10 @@ import { toast } from '../components/Toast'
 import Modal from '../components/Modal'
 import { fmtMoney, fmtPct, fmtDate } from '../utils/format'
 import { getAcumuladoAnteriorMap, conceptAmount, estimationSummary, projectRates } from '../utils/calculations'
+import BitacoraProyecto from '../components/BitacoraProyecto'
+import ChipProyecto from '../components/ChipProyecto'
+import { useAuth } from '../hooks/useAuth'
+import { useAjeno } from '../hooks/useAjeno'
 
 export default function History() {
   const { id } = useParams()
@@ -16,6 +20,10 @@ export default function History() {
   const [loading, setLoading]         = useState(true)
   const [activeTab, setActiveTab]     = useState('estimaciones')
   const [modal, setModal]             = useState(null)
+  const { profile } = useAuth()
+  const ajeno = useAjeno(project, profile)
+  const [nombres, setNombres] = useState({})
+  useEffect(() => { supabase.from('directorio').select('email, nombre').then(({ data }) => setNombres(Object.fromEntries((data || []).map(d => [d.email, d.nombre])))) }, [])
 
   useEffect(() => { fetchAll() }, [id])
 
@@ -78,7 +86,7 @@ export default function History() {
       <div className="page-header">
         <div>
           <h1 className="page-title">Historial <span className="accent">de Estimaciones</span></h1>
-          <div className="page-subtitle">{project.name} · {project.client}</div>
+          <div className="page-subtitle"><ChipProyecto proyecto={project} /> {project.name} · {project.client}</div>
         </div>
         <div className="flex" style={{ flexWrap: 'wrap', gap: 8 }}>
           <button className="btn btn-primary" onClick={() => navigate(`/projects/${id}/estimations/current?crear=1`)}>
@@ -121,7 +129,12 @@ export default function History() {
         <div className={`tab${activeTab === 'detalle' ? ' active' : ''}`} onClick={() => setActiveTab('detalle')}>
           Detalle por Concepto
         </div>
+        <div className={`tab${activeTab === 'bitacora' ? ' active' : ''}`} onClick={() => setActiveTab('bitacora')}>
+          Bitácora
+        </div>
       </div>
+
+      {activeTab === 'bitacora' && <BitacoraProyecto projectId={id} puedeEscribir={!ajeno && profile?.role !== 'lectura'} nombres={nombres} yo={(profile?.email || '').toLowerCase()} />}
 
       {/* ── TAB: LISTA DE ESTIMACIONES ─────────────── */}
       {activeTab === 'estimaciones' && (

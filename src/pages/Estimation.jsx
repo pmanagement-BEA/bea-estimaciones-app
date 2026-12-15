@@ -22,6 +22,7 @@ import { descargarReporteExcel, AREAS_REPORTE, ETIQUETA_AREA } from '../lib/repo
 import LogoCliente, { leerLogoCliente } from '../components/LogoCliente'
 import { cargarHorasConceptos, sincronizarTopes, esCoordinadorDe } from '../lib/topes'
 import { CeldaHoras } from '../components/HorasConcepto'
+import ChipProyecto from '../components/ChipProyecto'
 
 // Lo que pasa del reporte anterior al nuevo: lo que sigue vigente (lo realizado en el mes empieza vacío)
 const CAMPOS_HEREDADOS = ['acciones_pendientes', 'informacion_pendiente', 'riesgos', 'no_riesgos', 'entregables', 'resumen_proyecto',
@@ -664,7 +665,7 @@ export default function Estimation() {
       <div className="page-header">
         <div>
           <h1 className="page-title">Estimación <span className="accent">{estNumLabel}</span></h1>
-          <div className="page-subtitle">{project.name} · {project.client}</div>
+          <div className="page-subtitle"><ChipProyecto proyecto={project} /> {project.name} · {project.client}</div>
         </div>
         <div className="flex" style={{ flexWrap: 'wrap', gap: 8 }}>
           {!readonly && <>

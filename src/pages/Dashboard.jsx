@@ -1,6 +1,7 @@
 import { useState, useEffect } from 'react'
 import { useNavigate } from 'react-router-dom'
 import { supabase } from '../lib/supabase'
+import ChipProyecto from '../components/ChipProyecto'
 import { useAuth } from '../hooks/useAuth'
 import { fmtMoney, fmtPct, fmtDate } from '../utils/format'
 import { estimationSummary, projectRates, AREAS } from '../utils/calculations'
@@ -200,7 +201,7 @@ export default function Dashboard() {
                 return (
                   <tr key={p.id} style={{ cursor: 'pointer' }} onClick={() => navigate(`/projects/${p.id}/setup`)}>
                     <td>
-                      <div style={{ fontWeight: 700, color: 'var(--navy)', fontSize: 13 }}>{p.name}</div>
+                      <div style={{ fontWeight: 700, color: 'var(--navy)', fontSize: 13 }}><ChipProyecto proyecto={p} tam={9} /> {p.name}</div>
                       <div style={{ fontSize: 11, color: 'var(--text-muted)', marginTop: 2 }}>
                         {p.client} {p.location ? `· ${p.location}` : ''}
                       </div>
