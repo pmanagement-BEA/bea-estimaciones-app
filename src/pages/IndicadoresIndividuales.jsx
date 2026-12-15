@@ -1,7 +1,7 @@
 // Indicadores individuales: cada persona con sus horas desglosadas, lo que generó (su parte de lo estimado,
 // repartido por horas) y, solo para quien ve costos (Dirección / Finanzas), su costo, margen y múltiplo.
 import { Fragment, useCallback, useContext, useEffect, useMemo, useState } from 'react'
-import { useNavigate } from 'react-router-dom'
+import { useNavigate, Navigate } from 'react-router-dom'
 import { useAuth } from '../hooks/useAuth'
 import { useVeDesempeno } from '../hooks/useVeDesempeno'
 import { cargarIndividuales, calcularIndividuales } from '../lib/individuales'
@@ -246,7 +246,7 @@ export default function IndicadoresIndividuales() {
   const opciones = useMemo(() => Array.from({ length: 24 }, (_, k) => sumarMeses(automatico, 1 - k)), [automatico])
 
   if (permiso == null) return <div className="main"><div className="spinner" /></div>
-  if (!permiso) return <div className="main"><div className="empty-state"><h3>Indicadores individuales</h3><p>Solo los ven coordinadores, área administrativa y Dirección.</p></div></div>
+  if (!permiso) return <Navigate to="/" replace />
 
   const areas = res?.personas ? [...new Set(res.personas.map(p => p.area))].sort() : []
   const ORDEN = { general: p => -p.actual.generado, generado: p => -p.actual.generado, horas: p => -p.actual.horas, utilizacion: p => -(p.actual.utilizacion || 0) }

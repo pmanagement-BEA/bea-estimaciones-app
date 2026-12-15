@@ -1,5 +1,6 @@
 // Cobranza: cada estimación Enviada con su factura y su cobro. Alimenta cartera, cartera vencida,
 // cobrado del mes y días de cobro en Indicadores y Finanzas.
+import { Navigate } from 'react-router-dom'
 import { useCallback, useEffect, useMemo, useState } from 'react'
 import ChipProyecto from '../components/ChipProyecto'
 import PestanasIndicadores from '../components/PestanasIndicadores'
@@ -93,7 +94,7 @@ export default function Cobranza() {
   }
 
   if (permiso == null) return <div className="main"><div className="spinner" /></div>
-  if (!permiso) return <div className="main"><div className="empty-state"><h3>Cobranza</h3><p>Solo la ven coordinadores, administración, PMO y Dirección.</p></div></div>
+  if (!permiso) return <Navigate to="/" replace />
 
   return (
     <div className="main dsp cob">

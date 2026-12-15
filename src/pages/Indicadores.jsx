@@ -3,7 +3,7 @@
 // y la presentación imprimible. Todo plegado; se despliega lo que se quiere ver.
 // Capturan y envían solo quienes ven Desempeño (coordinadores, área administrativa y Dirección).
 import { Fragment, useCallback, useEffect, useMemo, useState } from 'react'
-import { useNavigate } from 'react-router-dom'
+import { useNavigate, Navigate } from 'react-router-dom'
 import { useAuth } from '../hooks/useAuth'
 import { useVeDesempeno } from '../hooks/useVeDesempeno'
 import { cargarIndicadores, cargarCaptura, cargarEnvios, guardarItem, guardarEnvio, SECCIONES_IND, fmt, num1, pctTxt } from '../lib/indicadores'
@@ -347,7 +347,7 @@ export default function Indicadores() {
   const esDG = useMemo(() => !!crudo?.datos.directorio.some(d => lower(d.email) === lower(profile?.email) && esDireccionGeneral(d.puesto)), [crudo, profile?.email])
 
   if (permiso == null) return <div className="main"><div className="spinner" /></div>
-  if (!permiso) return <div className="main"><div className="empty-state"><h3>Indicadores del mes</h3><p>Solo los ven coordinadores, área administrativa y Dirección.</p></div></div>
+  if (!permiso) return <Navigate to="/" replace />
 
   const envios = crudo?.envios && !crudo.envios._sinTabla ? crudo.envios : {}
   const enviadas = SECCIONES_IND.filter(s => envios[s.id]?.estado === 'enviada').length

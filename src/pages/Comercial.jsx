@@ -1,4 +1,5 @@
 // Comercial: pipeline de oportunidades y seguimientos. Alimenta los indicadores comerciales del mes.
+import { Navigate } from 'react-router-dom'
 import PestanasIndicadores from '../components/PestanasIndicadores'
 import { useCallback, useEffect, useMemo, useState } from 'react'
 import { supabase } from '../lib/supabase'
@@ -119,7 +120,7 @@ export default function Comercial() {
   }
 
   if (permiso == null) return <div className="main"><div className="spinner" /></div>
-  if (!permiso) return <div className="main"><div className="empty-state"><h3>Comercial</h3><p>Solo lo ven coordinadores, administración, comercial, PMO y Dirección.</p></div></div>
+  if (!permiso) return <Navigate to="/" replace />
 
   return (
     <div className="main dsp com">

@@ -2,6 +2,7 @@ import { useState, useEffect } from 'react'
 import { supabase } from '../lib/supabase'
 import { useAuth } from '../hooks/useAuth'
 import { toast } from '../components/Toast'
+import MatrizAccesos from '../components/MatrizAccesos'
 import {
   AREAS_DIRECTORIO, ROLES_APP, fetchDirectorio, normEmail, parseDirectorioPaste,
 } from '../lib/directorio'
@@ -28,6 +29,7 @@ export default function Directorio() {
   const [claves, setClaves] = useState({})
   const [masivo, setMasivo] = useState(null) // { hechos, total, resultados }
   const [rh, setRh] = useState(false)
+  const [verAccesos, setVerAccesos] = useState(false)
   useEffect(() => { supabase.rpc('es_admin_checador').then(({ data }) => setRh(!!data)) }, [])
 
   useEffect(() => { load() }, [profile?.role])
@@ -154,7 +156,11 @@ export default function Directorio() {
             {AREAS_DIRECTORIO.map(a => `${a}: ${countBy(a)}`).join(' · ')}
           </div>
         </div>
+        {(isCoord || rh) && (
+          <button className={`btn ${verAccesos ? 'btn-primary' : 'btn-outline'}`} onClick={() => setVerAccesos(v => !v)}>🔐 Accesos a secciones</button>
+        )}
       </div>
+      {verAccesos && (isCoord || rh) && <div className="mb-md"><MatrizAccesos /></div>}
 
       {isCoord && (
         <div className="card mb-md">

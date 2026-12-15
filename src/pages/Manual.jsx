@@ -1,4 +1,6 @@
 import { useEffect, useState } from 'react'
+import { useAuth } from '../hooks/useAuth'
+import { useSecciones, ve } from '../hooks/useSecciones'
 
 // Manual de uso de BEApp (dic 2026), con un video corto por tema. Los videos viven en public/manual/.
 const BASE = `${import.meta.env.BASE_URL}manual/`
@@ -22,16 +24,21 @@ function Video({ id }) {
   )
 }
 
+// Cada tema del manual pertenece a una sección de la app: solo se muestra si la persona la ve
 const SECCIONES = [
-  ['inicio', 'Cómo usar este manual'],
-  ['proyecciones', 'Proyecciones'],
-  ['desempeno', 'Desempeño'],
-  ['track', 'Track'],
-  ['checador', 'Checador'],
-  ['videos', 'Todos los videos'],
+  ['inicio', 'Cómo usar este manual', null],
+  ['proyecciones', 'Proyecciones', 'proyecciones'],
+  ['desempeno', 'Desempeño', 'indicadores'],
+  ['track', 'Track', 'track'],
+  ['checador', 'Checador', 'checador'],
+  ['videos', 'Todos los videos', null],
 ]
+const SECCION_VIDEO = { checador: 'checador', track: 'track', proyectar: 'proyecciones', revisar: 'proyecciones', desempeno: 'indicadores', admin: 'directorio' }
 
 export default function Manual() {
+  const { profile } = useAuth()
+  const secs = useSecciones(profile?.email?.toLowerCase())
+  const veo = clave => !clave || ve(secs, clave) === true
   const [activa, setActiva] = useState('inicio')
   useEffect(() => {
     const obs = new IntersectionObserver(es => { const e = es.filter(x => x.isIntersecting).sort((a, b) => a.boundingClientRect.top - b.boundingClientRect.top)[0]; if (e) setActiva(e.target.id) }, { rootMargin: '-80px 0px -60% 0px' })
@@ -43,29 +50,18 @@ export default function Manual() {
   return (
     <div className="main manual">
       <h1 className="page-title">📖 Manual de BEApp</h1>
-      <p className="manual-intro">Cómo usar Proyecciones, Desempeño, Track y Checador. Cada tema trae un video corto con voz.</p>
+      <p className="manual-intro">Cómo usar las secciones de BEApp que tienes. Cada tema trae un video corto con voz.</p>
       <nav className="manual-indice" aria-label="Índice del manual">
-        {SECCIONES.map(([id, t]) => <a key={id} href={`#${id}`} onClick={ir(id)} className={activa === id ? 'activa' : ''}>{t}</a>)}
+        {SECCIONES.filter(([, , c]) => veo(c)).map(([id, t]) => <a key={id} href={`#${id}`} onClick={ir(id)} className={activa === id ? 'activa' : ''}>{t}</a>)}
       </nav>
 
       <section id="inicio" className="card manual-sec">
         <h2>Cómo usar este manual</h2>
-        <p>Lo que ve cada persona depende de su rol en el Directorio:</p>
-        <div className="table-wrap">
-          <table>
-            <thead><tr><th>Quién</th><th>Proyecciones</th><th>Desempeño</th><th>Checador</th></tr></thead>
-            <tbody>
-              <tr><td>Coordinación, PMO y Dirección</td><td>Todos los proyectos, plegados</td><td>Todo el reporte</td><td>Su checador</td></tr>
-              <tr><td>Dirección General</td><td>Igual que arriba</td><td>Todo, más los $/h</td><td>Su checador</td></tr>
-              <tr><td>Administradores del checador (RH, PMO, CEO)</td><td>Según su rol</td><td>Según su rol</td><td>Su checador, más la pestaña Equipo</td></tr>
-              <tr><td>Colaboradores y líderes</td><td>Solo sus proyectos</td><td>No lo ven</td><td>Su checador</td></tr>
-            </tbody>
-          </table>
-        </div>
+        <p>Aquí solo aparecen los temas de las secciones que tienes en tu menú. Si necesitas otra sección, pídela en <b>Help Desk</b>.</p>
         <p className="ayuda">La app muestra pesos y dólares por separado. Los porcentajes se calculan en pesos. La 🔔 de arriba te avisa lo que tienes pendiente.</p>
       </section>
 
-      <section id="proyecciones" className="card manual-sec">
+      {veo('proyecciones') && <section id="proyecciones" className="card manual-sec">
         <h2>Proyecciones</h2>
         <p>Guarda lo que cada proyecto piensa estimar, por mes de la estimación. Se factura al mes siguiente y cada mes se congela el día 15 (o el siguiente día hábil).</p>
         <h3>Pestaña Por mes</h3>
@@ -87,9 +83,9 @@ export default function Manual() {
         <h3>Baúl de proyecciones</h3>
         <p>Los meses pasados tal como quedaron congelados, las versiones de un mes día por día y el historial de cada cambio. Sirve para comparar lo comprometido contra lo estimado.</p>
         <div className="manual-videos"><Video id="proyectar" /><Video id="revisar" /></div>
-      </section>
+      </section>}
 
-      <section id="desempeno" className="card manual-sec">
+      {veo('indicadores') && <section id="desempeno" className="card manual-sec">
         <h2>Desempeño</h2>
         <p>Junta en una página lo proyectado, lo estimado, las horas y los atrasos del mes. Lo ven Coordinación, PMO y Dirección y se actualiza solo cada 5 minutos.</p>
         <ul>
@@ -113,7 +109,7 @@ export default function Manual() {
           </table>
         </div>
         <div className="manual-videos"><Video id="desempeno" /></div>
-      </section>
+      </section>}
 
       <section id="track" className="card manual-sec">
         <h2>Track</h2>
@@ -133,10 +129,11 @@ export default function Manual() {
         <p>Entradas y salidas, vacaciones y permisos. Jornada de referencia: lunes a viernes, 8:00 a 17:15, con 1 h 15 min de comida.</p>
         <h3>Para todos</h3>
         <ul>
-          <li><b>Hoy</b>: el botón grande para checar entrada y salida. «Ver o editar el día» corrige una checada olvidada.</li>
+          <li><b>Hoy</b>: el botón grande para checar entrada y salida. Si se te olvidó checar, abre el día y pide la corrección: la aprueba tu jefe directo.</li>
           <li><b>Vacaciones y permisos</b>: los días que te quedan (saldo de Woffu), el calendario del año y el botón Solicitar.</li>
           <li><b>Winter y Summer break</b> salen en <span className="manual-naranja">naranja</span>. Si RH da a elegir entre fechas (por ejemplo 21–22 o 28–29 de diciembre), las opciones <b>parpadean</b> en tu calendario y sale un aviso: escoge una (en el aviso o picando el día) y tu elección le llega a RH para aprobarla.</li>
         </ul>
+        {veo('directorio') && <>
         <h3>Para RH, PMO y Dirección (pestaña Equipo)</h3>
         <ol>
           <li><b>Presencia</b>: quién está dentro y sus horas.</li>
@@ -144,12 +141,13 @@ export default function Manual() {
           <li><b>📥 Importar de Woffu</b>: en Woffu, Informes → saldos de vacaciones → todos → exportar a Excel; aquí súbelo, revisa la vista previa (lo amarillo se elige a mano) y dale Importar.</li>
           <li><b>Calendario de BEA</b>: festivos, eventos y Winter / Summer break. Para dar a elegir, agrega varios periodos con el <b>mismo nombre</b>; cada persona elige uno.</li>
         </ol>
-        <div className="manual-videos"><Video id="checador" /><Video id="admin" /></div>
+        </>}
+        <div className="manual-videos"><Video id="checador" />{veo('directorio') && <Video id="admin" />}</div>
       </section>
 
       <section id="videos" className="card manual-sec">
         <h2>Todos los videos</h2>
-        <div className="manual-videos tres">{Object.keys(VIDEOS).map(id => <Video key={id} id={id} />)}</div>
+        <div className="manual-videos tres">{Object.keys(VIDEOS).filter(id => veo(SECCION_VIDEO[id])).map(id => <Video key={id} id={id} />)}</div>
       </section>
     </div>
   )
