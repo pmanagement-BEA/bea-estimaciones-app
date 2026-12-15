@@ -5,6 +5,7 @@ import {
   cargarChecadas, resumenDia, diaIso, tipoDia, abierta, hora, textoHoras, HORARIO, ZONA,
   cargarConsentimiento, guardarConsentimiento, checarAhora,
 } from '../lib/checador'
+import { esDireccionGeneral } from '../lib/directorio'
 
 const H = 3600000
 const minutosAhora = () => { const [h, m] = new Intl.DateTimeFormat('en-GB', { timeZone: ZONA, hour: '2-digit', minute: '2-digit', hourCycle: 'h23' }).format(new Date()).split(':').map(Number); return h * 60 + m }
@@ -21,6 +22,9 @@ async function leTocaChecar(email) {
   const min = minutosAhora()
   if (min < DESDE || min >= HASTA) return { toca: false }
   if (tipoDia(hoy) !== 'laborable') return { toca: false }
+  // Dirección General no está obligada a checar para usar la app
+  const yo = await supabase.from('directorio').select('puesto').eq('email', email).maybeSingle()
+  if (esDireccionGeneral(yo.data?.puesto)) return { toca: false }
   const bea = await supabase.from('calendario_bea').select('tipo').eq('fecha', hoy).maybeSingle()
   if (bea.data?.tipo === 'festivo') return { toca: false }
   const d = await cargarChecadas({ desde: hoy, hasta: hoy, email })
