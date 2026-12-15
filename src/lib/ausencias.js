@@ -1,6 +1,7 @@
 // Ausencias (vacaciones, permisos, incapacidades…), saldos por motivo y anuncios.
 import { supabase } from './supabase'
 import { tipoDia, diasEntre, diaIso, textoDia } from './checador'
+import { ticketsPorAtender } from './helpdesk'
 
 export const ESTADOS = {
   pendiente: { texto: 'Pendiente', clase: 'pend' },
@@ -211,7 +212,7 @@ export async function cargarAvisos(email) {
   const correcciones = (corr.error ? [] : corr.data || []).filter(c => c.email !== email)
   const porAprobar = pendientes.filter(a => apruebo(email, a.email, gente, admin)).length + correcciones.filter(c => apruebo(email, c.email, gente, admin)).length
   const conJefes = admin && hayJefes(gente) ? pendientes.filter(a => !apruebo(email, a.email, gente, admin)).length : 0
-  return { porElegir, porAprobar, conJefes, admin, jefe: tengoEquipo(email, gente), vencidas: await facturasVencidas() }
+  return { porElegir, porAprobar, conJefes, admin, jefe: tengoEquipo(email, gente), vencidas: await facturasVencidas(), tickets: await ticketsPorAtender(email).catch(() => 0) }
 }
 
 /** Facturas vencidas (facturadas, sin cobrar y pasados los días de crédito), solo para quien ve Cobranza. */

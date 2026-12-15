@@ -37,6 +37,7 @@ const Comercial = lazyRecarga(() => import('./pages/Comercial'))
 const Finanzas = lazyRecarga(() => import('./pages/Finanzas'))
 const ReporteCx = lazyRecarga(() => import('./pages/ReporteCx'))
 const Manual = lazyRecarga(() => import('./pages/Manual'))
+const HelpDesk = lazyRecarga(() => import('./pages/HelpDesk'))
 const LeedV5 = lazyRecarga(() => import('./pages/LeedV5'))
 
 function PrivateRoute({ children }) {
@@ -95,6 +96,7 @@ export default function App() {
         <Route path="/projects/:id/aditivas/new" element={<PrivateRoute><AditivaForm /></PrivateRoute>} />
         <Route path="/projects/:id/aditivas/:adId/edit" element={<PrivateRoute><AditivaForm /></PrivateRoute>} />
         <Route path="/manual" element={<PrivateRoute><Manual /></PrivateRoute>} />
+        <Route path="/ayuda" element={<PrivateRoute><HelpDesk /></PrivateRoute>} />
         <Route path="*" element={<Navigate to="/" replace />} />
       </Routes>
       </Suspense>
