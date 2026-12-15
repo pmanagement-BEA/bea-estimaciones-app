@@ -1,49 +1,11 @@
 import { useEffect, useMemo, useState } from 'react'
 import { supabase } from '../../lib/supabase'
 import { toast } from '../Toast'
-import { diaIso } from '../../lib/checador'
-import { saldo, textoDias, cargarAusencias, cargarIngresos, antiguedad, diasVacacionesLey } from '../../lib/ausencias'
-import { FormAusencia, ListaSolicitudes, ChipMotivo, Periodo } from './Ausencias'
+import { textoDias, cargarAusencias, cargarIngresos, antiguedad, diasVacacionesLey, saldo, apruebo } from '../../lib/ausencias'
+import { FormAusencia, ListaSolicitudes } from './Ausencias'
+import Aprobaciones from './Aprobaciones'
 import ImportarWoffu from './ImportarWoffu'
 import { Planificador } from './Calendarios'
-
-/** Una solicitud pendiente con sus botones de aprobar y rechazar. */
-function PorAprobar({ a, persona, motivo, s, alResolver, propia }) {
-  const [rechazando, setRechazando] = useState(false)
-  const [comentario, setComentario] = useState('')
-  const [ocupado, setOcupado] = useState(false)
-  async function resolver(aprobar) {
-    setOcupado(true)
-    const { error } = await supabase.rpc('resolver_ausencia', { p_id: a.id, p_aprobar: aprobar, p_comentario: comentario })
-    setOcupado(false)
-    if (error) { toast(error.message, true); return }
-    toast(aprobar ? 'Solicitud aprobada ✓' : 'Solicitud rechazada'); alResolver()
-  }
-  return (
-    <div className="por-aprobar">
-      <div className="info">
-        <div className="persona">{persona}</div>
-        <div className="linea"><ChipMotivo m={motivo} /> <b>{textoDias(a.dias)}</b> · <Periodo a={a} />{+a.dias_sin_goce > 0 && <span className="chip-sin-goce">{textoDias(a.dias_sin_goce)} sin goce de sueldo</span>}</div>
-        {a.observaciones && <div className="obs">“{a.observaciones}”</div>}
-        {s && <div className={`saldo-linea ${s.disponibles < 0 ? 'neg' : ''}`}>Saldo de {motivo.nombre}: {textoDias(s.disponibles)} disponibles (ya contando esta)</div>}
-      </div>
-      {propia ? <div className="sub">Tu solicitud: la aprueba otro administrador</div> : !rechazando ? (
-        <div className="acciones">
-          <button className="btn btn-outline btn-sm" onClick={() => setRechazando(true)} disabled={ocupado}>Rechazar</button>
-          <button className="btn btn-primary btn-sm" onClick={() => resolver(true)} disabled={ocupado}>Aprobar</button>
-        </div>
-      ) : (
-        <div className="rechazo">
-          <textarea rows={2} maxLength={300} placeholder="Motivo del rechazo (obligatorio)" value={comentario} onChange={e => setComentario(e.target.value)} autoFocus />
-          <div className="acciones">
-            <button className="btn btn-outline btn-sm" onClick={() => setRechazando(false)}>Volver</button>
-            <button className="btn btn-sm rojo" onClick={() => resolver(false)} disabled={ocupado || !comentario.trim()}>Rechazar solicitud</button>
-          </div>
-        </div>
-      )}
-    </div>
-  )
-}
 
 /** Saldos: una fila por persona y por motivo con saldo; asignar días o ajustar. */
 function Saldos({ personas, motivos, datos, nombres, yo, alCambiar }) {
@@ -180,23 +142,26 @@ function Motivos({ motivos, alCambiar }) {
             <input className="nombre" defaultValue={m.nombre} onBlur={e => e.target.value.trim() && e.target.value.trim() !== m.nombre && cambiar(m, { nombre: e.target.value.trim() })} aria-label="Nombre" />
             <label className="chk"><input type="checkbox" checked={m.con_saldo} onChange={e => cambiar(m, { con_saldo: e.target.checked })} /> Con saldo</label>
             <label className="chk"><input type="checkbox" checked={m.activo} onChange={e => cambiar(m, { activo: e.target.checked })} /> Activo</label>
+            {'requiere_documento' in m && <>
+              <label className="chk" title="Sin comprobante no se puede enviar la solicitud"><input type="checkbox" checked={m.requiere_documento} onChange={e => cambiar(m, { requiere_documento: e.target.checked })} /> Pide comprobante</label>
+              {m.requiere_documento && <input className="doc-tipo" defaultValue={m.documento_tipo} placeholder="¿Qué documento? (ej. Incapacidad del IMSS)" onBlur={e => e.target.value.trim() !== m.documento_tipo && cambiar(m, { documento_tipo: e.target.value.trim() })} aria-label={`Documento que pide ${m.nombre}`} />}
+            </>}
           </li>
         ))}
       </ul>
-      <p className="ayuda">Un motivo inactivo ya no se puede elegir, pero las solicitudes que lo usan se conservan.</p>
+      <p className="ayuda">Un motivo inactivo ya no se puede elegir, pero las solicitudes que lo usan se conservan. Los que piden comprobante no se pueden enviar sin el archivo, y quien aprueba tiene que marcar que lo revisó.</p>
     </>
   )
 }
 
 /** Administración de ausencias: por aprobar, todas, saldos y motivos. */
-export default function AdminAusencias({ yo, motivos, recargarMotivos, nombres, personas }) {
+export default function AdminAusencias({ yo, motivos, recargarMotivos, nombres, personas, gente = [] }) {
   const [vista, setVista] = useState('aprobar')
   const [datos, setDatos] = useState(null)
   const [registrar, setRegistrar] = useState(false)
   const [importar, setImportar] = useState(false)
   const [filtro, setFiltro] = useState({ persona: '', estado: '', motivo: '' })
   const motivosPorId = useMemo(() => Object.fromEntries(motivos.map(m => [m.id, m])), [motivos])
-  const hoy = diaIso()
 
   async function cargar() {
     window.dispatchEvent(new Event('bea:avisos'))
@@ -212,8 +177,7 @@ export default function AdminAusencias({ yo, motivos, recargarMotivos, nombres, 
   }
 
   if (!datos) return <div className="vacio-chk">Cargando…</div>
-  const pendientes = datos.ausencias.filter(a => a.estado === 'pendiente').sort((x, y) => x.inicio.localeCompare(y.inicio))
-  const fuera = datos.ausencias.filter(a => a.estado === 'aprobada' && a.inicio <= hoy && a.fin >= hoy)
+  const pendientes = datos.ausencias.filter(a => a.estado === 'pendiente' && apruebo(yo, a.email, gente, true))
   const todas = datos.ausencias.filter(a => (!filtro.persona || a.email === filtro.persona) && (!filtro.estado || a.estado === filtro.estado) && (!filtro.motivo || a.motivo_id === +filtro.motivo))
 
   return (
@@ -228,16 +192,7 @@ export default function AdminAusencias({ yo, motivos, recargarMotivos, nombres, 
         </span>
       </div>
 
-      {vista === 'aprobar' && (
-        <>
-          {fuera.length > 0 && <div className="fuera-hoy">Hoy están ausentes: {fuera.map(a => <span key={a.id} className="persona-chip">{nombres[a.email] || a.email} · {motivosPorId[a.motivo_id]?.nombre}</span>)}</div>}
-          {pendientes.length === 0 ? <div className="vacio-chk">No hay solicitudes por aprobar. 🎉</div> : pendientes.map(a => {
-            const m = motivosPorId[a.motivo_id]
-            const s = m?.con_saldo ? saldo(m.id, datos.asignaciones.filter(x => x.email === a.email), datos.ausencias.filter(x => x.email === a.email)) : null
-            return <PorAprobar key={a.id} a={a} persona={nombres[a.email] || a.email} motivo={m} s={s} alResolver={cargar} propia={a.email === yo} />
-          })}
-        </>
-      )}
+      {vista === 'aprobar' && <Aprobaciones yo={yo} motivos={motivos} nombres={nombres} gente={gente} admin datos={datos} alCambiar={cargar} />}
 
       {vista === 'todas' && (
         <>
@@ -255,7 +210,7 @@ export default function AdminAusencias({ yo, motivos, recargarMotivos, nombres, 
       {vista === 'motivos' && <Motivos motivos={motivos} alCambiar={recargarMotivos} />}
 
       {importar && <ImportarWoffu personas={personas} motivos={motivos} recargarMotivos={recargarMotivos} datos={datos} onCerrar={() => setImportar(false)} onListo={cargar} />}
-      {registrar && <FormAusencia motivos={motivos} email={yo} personas={personas} asignaciones={datos.asignaciones} ausencias={datos.ausencias} onCancelar={() => setRegistrar(false)} onListo={() => { setRegistrar(false); cargar() }} />}
+      {registrar && <FormAusencia motivos={motivos} email={yo} personas={personas} gente={gente} asignaciones={datos.asignaciones} ausencias={datos.ausencias} onCancelar={() => setRegistrar(false)} onListo={() => { setRegistrar(false); cargar() }} />}
     </>
   )
 }

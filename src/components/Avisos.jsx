@@ -3,7 +3,7 @@ import { useLocation, useNavigate } from 'react-router-dom'
 import { cargarAvisos } from '../lib/ausencias'
 import { TEMPORADAS } from '../lib/checador'
 
-/** Campana de avisos en la barra de arriba: Winter / Summer break por elegir y, para RH/PMO/Dirección, solicitudes por aprobar. */
+/** Campana de avisos en la barra de arriba: Winter / Summer break por elegir, solicitudes que me toca aprobar como jefe directo y, para RH, las que están en curso. */
 export default function Avisos({ email }) {
   const [avisos, setAvisos] = useState(null)
   const [abierto, setAbierto] = useState(false)
@@ -32,7 +32,9 @@ export default function Avisos({ email }) {
   for (const t of avisos?.porElegir || []) {
     items.push({ k: t.clave, txt: <>{TEMPORADAS[t.tipo]?.icono} Elige tu <b>{t.nombre}</b>{t.opciones.length > 1 ? ` (${t.opciones.length} opciones)` : ''}</>, ir: '/checador?tab=ausencias' })
   }
-  if (avisos?.porAprobar) items.push({ k: 'aprobar', txt: <><b>{avisos.porAprobar}</b> {avisos.porAprobar === 1 ? 'solicitud' : 'solicitudes'} de ausencia por aprobar</>, ir: '/checador?tab=admin&sub=ausencias' })
+  const irAprobar = avisos?.admin ? '/checador?tab=admin&sub=ausencias' : '/checador?tab=equipo'
+  if (avisos?.porAprobar) items.push({ k: 'aprobar', txt: <><b>{avisos.porAprobar}</b> {avisos.porAprobar === 1 ? 'solicitud' : 'solicitudes'} de ausencia por aprobar</>, ir: irAprobar })
+  if (avisos?.conJefes) items.push({ k: 'conjefes', txt: <><b>{avisos.conJefes}</b> {avisos.conJefes === 1 ? 'solicitud' : 'solicitudes'} en curso con sus jefes</>, ir: '/checador?tab=admin&sub=ausencias' })
   if (!items.length) return null
 
   return (

@@ -13,8 +13,9 @@ import {
 } from '../lib/checador'
 import MisAusencias from '../components/rh/Ausencias'
 import AdminAusencias from '../components/rh/AdminAusencias'
+import Aprobaciones from '../components/rh/Aprobaciones'
 import Anuncios, { anunciosSinVer } from '../components/rh/Anuncios'
-import { cargarMotivos } from '../lib/ausencias'
+import { cargarMotivos, cargarGente, tengoEquipo } from '../lib/ausencias'
 import { Anillo } from '../components/rh/Calendarios'
 
 const H = 3600000
@@ -208,7 +209,7 @@ function AdminChecador() {
   const [abierto, setAbierto] = useState(null)
   const { desde, hasta } = rangoDelMes(mes)
 
-  useEffect(() => { supabase.from('directorio').select('email, nombre, area, puesto, activo').then(({ data }) => setGente(data || [])) }, [])
+  useEffect(() => { cargarGente().then(setGente) }, [])
   async function cargar() {
     try {
       const [m, h] = await Promise.all([cargarChecadas({ desde, hasta }), hoy >= desde && hoy <= hasta ? null : cargarChecadas({ desde: hoy, hasta: hoy })])
@@ -417,22 +418,25 @@ export default function Checador() {
   const contarSinVer = () => email && anunciosSinVer(email).then(setSinVer).catch(() => {})
   useEffect(() => { cargarCalendario(); recargarMotivos() }, [])
   useEffect(() => { if (email) { supabase.rpc('es_admin_checador').then(({ data }) => setAdmin(!!data)); puedeVerReporteDiario().then(setVeDiario); contarSinVer() } }, [email])
-  useEffect(() => { supabase.from('directorio').select('email, nombre, area, puesto, activo').then(({ data }) => setGente(data || [])) }, [])
+  useEffect(() => { cargarGente().then(setGente) }, [])
 
   const nombres = useMemo(() => Object.fromEntries(gente.map(d => [d.email, d.nombre])), [gente])
   const personas = useMemo(() => gente.filter(g => g.activo !== false).sort((a, b) => (a.nombre || '').localeCompare(b.nombre || '', 'es')), [gente])
+  const esJefe = tengoEquipo(email, gente)
   const listo = email && calendario && motivos
   const pestanas = [
     ['mio', 'Hoy'],
     ['ausencias', 'Vacaciones y permisos'],
     ['anuncios', <>Anuncios{sinVer > 0 && <b className="badge-nuevo">{sinVer}</b>}</>],
     ...(veDiario ? [['reporte', 'Reporte']] : []),
+    ...(!admin && esJefe ? [['equipo', 'Mi equipo']] : []),
     ...(admin ? [['admin', 'Equipo']] : []),
   ]
 
   let contenido = null
   if (listo) {
-    if (tab === 'ausencias') contenido = <MisAusencias email={email} motivos={motivos} nombres={nombres} />
+    if (tab === 'ausencias') contenido = <MisAusencias email={email} motivos={motivos} nombres={nombres} gente={gente} />
+    else if (tab === 'equipo' && esJefe && !admin) contenido = <Aprobaciones yo={email} motivos={motivos} nombres={nombres} gente={gente} admin={false} />
     else if (tab === 'reporte' && veDiario) contenido = <ReporteChecador />
     else if (tab === 'anuncios') contenido = <Anuncios email={email} admin={admin} nombres={nombres} personas={personas} alCambiarVistos={contarSinVer} />
     else if (tab === 'admin' && admin) contenido = (
@@ -443,7 +447,7 @@ export default function Checador() {
           ))}
         </div>
         {sub === 'presencia' && <AdminChecador key={calendario.length} />}
-        {sub === 'ausencias' && <AdminAusencias yo={email} motivos={motivos} recargarMotivos={recargarMotivos} nombres={nombres} personas={personas} />}
+        {sub === 'ausencias' && <AdminAusencias yo={email} motivos={motivos} recargarMotivos={recargarMotivos} nombres={nombres} personas={personas} gente={gente} />}
         {sub === 'calendario' && <CalendarioBea dias={calendario} alCambiar={cargarCalendario} />}
       </>
     )
