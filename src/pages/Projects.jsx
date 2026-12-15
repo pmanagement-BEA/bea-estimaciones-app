@@ -7,7 +7,6 @@ import { projectTotals, projectAdvancePct, projectRates, projectPhase } from '..
 import { toast } from '../components/Toast'
 import { fetchMyAssignments, TEAM_ROLE_LABEL } from '../lib/directorio'
 import { sincronizarTopes } from '../lib/topes'
-import { colorProyecto } from '../lib/colores'
 
 // TODO: migrar renderProjects() del HTML a esta página
 export default function Projects() {
@@ -127,9 +126,9 @@ export default function Projects() {
             const advance = projectAdvancePct(p.disciplines || [], p.estimations || [], projectRates(p))
             const statusClass = p.status === 'Pausado' ? 'paused' : ['Cancelado', 'Terminado', 'Inactivo'].includes(p.status) ? 'cancelled' : ''
             return (
-              <div key={p.id} className={`project-card ${statusClass}`} style={{ '--proy': colorProyecto(p) }} onClick={() => navigate(`/projects/${p.id}/setup`)}>
+              <div key={p.id} className={`project-card ${statusClass}`} onClick={() => navigate(`/projects/${p.id}/setup`)}>
                 <span className={`state-badge state-${p.status}`}>{p.status}</span>
-                <h3><span className="chip-proy-punto" style={{ background: colorProyecto(p) }} aria-hidden="true" /> {p.name}</h3>
+                <h3>{p.name}</h3>
                 {p.status === 'Activo' && diasSin(p) > 30 && <div className="sin-mov" title="Sin estimaciones, horas en Track ni movimientos en la bitácora">⚠ Sin movimiento hace {diasSin(p)} días</div>}
                 {p.origen_datos === 'sin_estimaciones' && !(p.estimations || []).some(e => e.status === 'Enviada') && (
                   <div style={{ fontSize: 10, fontWeight: 700, color: 'var(--warning)', margin: '2px 0 4px' }}>
