@@ -6,6 +6,7 @@ import { fmtMoney, fmtPct, fmtDate } from '../utils/format'
 import { projectTotals, projectAdvancePct, projectRates, projectPhase } from '../utils/calculations'
 import { toast } from '../components/Toast'
 import { fetchMyAssignments, TEAM_ROLE_LABEL } from '../lib/directorio'
+import { sincronizarTopes } from '../lib/topes'
 
 // TODO: migrar renderProjects() del HTML a esta página
 export default function Projects() {
@@ -47,6 +48,21 @@ export default function Projects() {
     setLoading(false)
   }
 
+  // Coordinación: calcula de una vez el tope de horas de cada concepto en todos los proyectos activos
+  const [topes, setTopes] = useState(null) // { hechos, total }
+  async function calcularTopes() {
+    const activos = projects.filter(p => p.status === 'Activo' && (p.disciplines || []).length)
+    if (!window.confirm(`Calcular el tope de horas por concepto de ${activos.length} proyectos activos (RC-OP-43 repartido por monto + horas de Toggl)? Los ajustes a mano no se tocan.`)) return
+    let ok = 0
+    setTopes({ hechos: 0, total: activos.length })
+    for (const [i, p] of activos.entries()) {
+      try { if (await sincronizarTopes(p)) ok++ } catch { /* sigue con el siguiente */ }
+      setTopes({ hechos: i + 1, total: activos.length })
+    }
+    setTopes(null)
+    toast(`Topes de horas calculados en ${ok} de ${activos.length} proyectos ✓ (los que no tienen RC-OP-43 se quedan sin tope)`)
+  }
+
   async function createProject() {
     const { data, error } = await supabase
       .from('projects')
@@ -78,6 +94,11 @@ export default function Projects() {
               <input type="checkbox" checked={verInactivos} onChange={e => setVerInactivos(e.target.checked)} />
               Ver inactivos ({projects.filter(p => p.status === 'Inactivo').length})
             </label>
+          )}
+          {profile?.role === 'coordinador' && (
+            <button className="btn btn-outline" onClick={calcularTopes} disabled={!!topes} title="Tope de horas por concepto para el candado de Track">
+              {topes ? `Calculando topes… ${topes.hechos}/${topes.total}` : '⏱ Calcular topes de horas'}
+            </button>
           )}
           {canCreate && <button className="btn btn-primary" onClick={createProject}>+ Nuevo Proyecto</button>}
         </div>

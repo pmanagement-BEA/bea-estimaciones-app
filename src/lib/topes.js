@@ -1,0 +1,102 @@
+// Tope de horas por concepto (dic 2026).
+// Tope automático = presupuesto H-H del área (RC-OP-43, horas_presupuesto) repartido según el monto del concepto,
+// el mismo cálculo que el desglose de Desempeño (detalleProyecto → hhPres). Horas usadas = Toggl histórico ligado al
+// concepto (previas) + lo registrado en Track. El coordinador puede ajustar el tope y liberar horas extra.
+// El candado vive en la base (trigger en track_registros): esto solo calcula, guarda y muestra.
+import { supabase } from './supabase'
+import { claveDe, detalleProyecto } from './desempenoDetalle'
+
+/** Horas por concepto de un proyecto: { [conceptId]: { track, previas, usadas, tope, topeAuto, topeManual, extra, restantes, topado } } o null si falta la migración. */
+export async function cargarHorasConceptos(projectId) {
+  const { data, error } = await supabase.rpc('horas_por_concepto', { p_project: projectId })
+  if (error) return null
+  const out = {}
+  for (const r of data || []) {
+    const track = +r.horas_track || 0, previas = +r.previas || 0
+    out[r.concept_id] = {
+      track, previas, usadas: track + previas,
+      tope: r.tope == null ? null : +r.tope, topeAuto: r.tope_auto == null ? null : +r.tope_auto, topeManual: r.tope_manual == null ? null : +r.tope_manual,
+      extra: +r.extra || 0, restantes: r.restantes == null ? null : +r.restantes, topado: !!r.topado,
+    }
+  }
+  return out
+}
+
+async function todas(armar) {
+  const out = []
+  for (let i = 0; ; i += 1000) {
+    const { data, error } = await armar().range(i, i + 999)
+    if (error) throw error
+    out.push(...(data || []))
+    if (!data || data.length < 1000) return out
+  }
+}
+
+/** Datos mínimos para detalleProyecto de un solo proyecto (y los de su misma clave). */
+async function datosDelProyecto(project) {
+  const clave = claveDe(project.name)
+  const [proj, presupuesto] = await Promise.all([
+    clave ? supabase.from('projects').select('*, disciplines (*, concepts(*)), estimations (*, estimation_items(*))').ilike('name', `${clave}%`)
+      : supabase.from('projects').select('*, disciplines (*, concepts(*)), estimations (*, estimation_items(*))').eq('id', project.id),
+    supabase.from('horas_presupuesto').select('codigo, area, presupuesto_hh, base_hh, base_mes').eq('codigo', clave),
+  ])
+  if (proj.error) throw proj.error
+  const projects = proj.data || []
+  const ids = projects.map(p => p.id)
+  const tpsRes = await supabase.from('track_proyectos').select('*').or([clave && `clave.eq.${clave}`, ids.length && `project_id.in.(${ids.join(',')})`].filter(Boolean).join(','))
+  const tps = tpsRes.data || []
+  const tpIds = tps.map(t => t.id)
+  const [historicoAct, overrides] = await Promise.all([
+    tpIds.length ? todas(() => supabase.from('track_historico_act').select('mes, actividad_id, email, segundos, track_actividades!inner(proyecto_id, nombre)').in('track_actividades.proyecto_id', tpIds)).catch(() => []) : [],
+    ids.length ? todas(() => supabase.from('track_actividad_concepto').select('*').in('project_id', ids)).catch(() => []) : [],
+  ])
+  return { mes: new Date().toISOString().slice(0, 7), projects, tps, historico: [], registros: [], directorio: [], presupuesto: presupuesto.data || [], historicoAct, overrides }
+}
+
+/** Tope automático y horas previas de Toggl por concepto de un proyecto: [{ concept_id, tope_auto, previas_hh }]. */
+export async function calcularTopesAuto(project) {
+  const datos = await datosDelProyecto(project)
+  const det = detalleProyecto(datos, { projectId: project.id })
+  return det.conceptos.filter(c => c.hhPres > 0 || c.horasToggl > 0).map(c => ({
+    concept_id: c.id,
+    tope_auto: c.hhPres > 0 ? Math.round(c.hhPres * 10) / 10 : null,
+    previas_hh: Math.round((c.horasToggl || 0) * 10) / 10,
+  }))
+}
+
+/**
+ * Recalcula y guarda los topes automáticos de un proyecto. Solo quien ve todas las horas (coordinación, PMO) tiene
+ * el histórico completo de Toggl: para los demás no se guarda nada (se quedan los que ya estén).
+ */
+export async function sincronizarTopes(project) {
+  const { data: veTodo } = await supabase.rpc('ve_todo_track')
+  const { data: coord } = await supabase.rpc('es_coordinador_de', { p_project: project.id })
+  if (!veTodo && !coord) return false
+  const filas = await calcularTopesAuto(project)
+  if (!filas.length) return false
+  const { error } = await supabase.rpc('guardar_topes_auto', { p_project: project.id, p_filas: filas })
+  return !error
+}
+
+export async function esCoordinadorDe(projectId) {
+  const { data, error } = await supabase.rpc('es_coordinador_de', { p_project: projectId })
+  return !error && !!data
+}
+
+export async function ajustarTope(conceptId, tope, motivo) {
+  const { error } = await supabase.rpc('ajustar_tope', { p_concept: conceptId, p_tope: tope === '' || tope == null ? null : +tope, p_motivo: motivo })
+  if (error) throw error
+}
+
+export async function liberarConcepto(conceptId, horas, motivo) {
+  const { error } = await supabase.rpc('liberar_concepto', { p_concept: conceptId, p_horas: +horas, p_motivo: motivo })
+  if (error) throw error
+}
+
+/** Semáforo: ok (menos de 80 %), medio (80–99 %), mal (topado). */
+export function semaforo(h) {
+  if (!h || h.tope == null || !(h.tope > 0)) return ''
+  const r = h.usadas / h.tope
+  return h.topado || r >= 1 ? 'mal' : r >= 0.8 ? 'medio' : 'ok'
+}
+export const fmtH = n => (n == null ? '—' : `${Math.round(n * 10) / 10} h`)
