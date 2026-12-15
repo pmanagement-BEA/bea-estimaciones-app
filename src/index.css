@@ -365,6 +365,53 @@ input[type="checkbox"]{width:16px;height:16px;cursor:pointer;accent-color:var(--
 .filtros-proy{display:flex;gap:10px;flex-wrap:wrap;align-items:center;padding:10px 14px}
 .filtros-proy label{font-size:12px;display:flex;gap:6px;align-items:center}
 .selector-mes{display:flex;gap:8px;align-items:center;flex-wrap:wrap;margin-bottom:12px}
+/* Checador amigable: mensaje de hoy, semana y atajos */
+.mensaje-hoy{margin:12px 0 4px;padding:12px 16px;border-radius:10px;background:var(--surface);border:1px solid var(--border);font-size:15px;color:var(--text)}
+.aviso-chk.accion .link,.aviso-chk.info .link{margin-left:6px}
+.aviso-chk.info{background:var(--surface-2);color:var(--text-soft);border-color:var(--border)}
+.semana-chk{display:grid;grid-template-columns:repeat(5,1fr);gap:8px;margin:12px 0}
+.dia-sem{display:flex;flex-direction:column;align-items:flex-start;gap:2px;padding:10px 12px;border-radius:10px;border:1px solid var(--border);background:var(--card);color:var(--text);font:inherit;text-align:left;cursor:pointer;border-top:4px solid var(--border)}
+.dia-sem.futuro{opacity:.5;cursor:default}
+.dia-sem .nom{font-size:11px;text-transform:uppercase;letter-spacing:.04em;color:var(--text-muted)}
+.dia-sem .num{font-size:18px;font-weight:700;line-height:1}
+.dia-sem .hrs{font-size:12.5px;color:var(--text-soft)}
+.dia-sem .est{font-size:11.5px;font-weight:600}
+.dia-sem.es-hoy{box-shadow:0 0 0 2px var(--green)}
+.atajos-chk{display:flex;gap:8px;flex-wrap:wrap;margin-bottom:14px}
+.ok{--ec:#16A34A}.medio{--ec:#D97706}.mal{--ec:#DC2626}.just{--ec:#7C3AED}.hoy{--ec:var(--green)}.libre{--ec:var(--border-strong)}
+.dia-sem.ok,.dia-sem.medio,.dia-sem.mal,.dia-sem.just,.dia-sem.hoy{border-top-color:var(--ec)}
+.dia-sem .est,.perfil-cal .celda .estado{color:var(--ec,var(--text-muted))}
+@media (max-width:640px){.semana-chk{grid-template-columns:repeat(5,minmax(58px,1fr));overflow-x:auto}.dia-sem{padding:8px}}
+/* Perfil por persona */
+.perfil-cab{display:flex;justify-content:space-between;gap:12px;flex-wrap:wrap;align-items:flex-start;margin-bottom:12px}
+.perfil-cab .selector-mes{margin-bottom:0}
+.perfil-persona{font:inherit;font-size:17px;font-weight:700;padding:6px 10px;border:1px solid var(--border);border-radius:8px;background:var(--card);color:var(--navy)}
+.perfil-nombre{margin:0;font-size:18px;color:var(--navy)}
+.perfil-cab .sub{font-size:12.5px;color:var(--text-muted);margin-top:4px}
+.perfil-kpis{display:grid;grid-template-columns:1.3fr repeat(4,1fr);gap:10px;margin-bottom:14px}
+.perfil-kpis .kpi{display:flex;flex-direction:column;gap:2px;padding:12px 14px;border:1px solid var(--border);border-radius:10px;background:var(--card)}
+.perfil-kpis .kpi .lbl{font-size:11.5px;text-transform:uppercase;letter-spacing:.04em;color:var(--text-muted)}
+.perfil-kpis .kpi b{font-size:22px;font-variant-numeric:tabular-nums;color:var(--text)}
+.perfil-kpis .kpi .sub{font-size:11.5px;color:var(--text-muted)}
+.perfil-kpis .kpi.grande b{font-size:30px;color:var(--ec,var(--text))}
+.perfil-kpis .kpi.grande{border-left:5px solid var(--ec,var(--border))}
+@media (max-width:760px){.perfil-kpis{grid-template-columns:repeat(2,1fr)}.perfil-kpis .kpi.grande{grid-column:1/-1}}
+.perfil-cal{display:grid;grid-template-columns:repeat(var(--cols),1fr);gap:6px}
+.perfil-cal .cab-dia{font-size:11px;text-transform:uppercase;letter-spacing:.04em;color:var(--text-muted);text-align:center;padding-bottom:2px}
+.perfil-cal .celda{position:relative;min-height:74px;display:flex;flex-direction:column;align-items:flex-start;gap:2px;padding:7px 8px;border-radius:8px;border:1px solid var(--border);background:var(--card);color:var(--text);font:inherit;text-align:left;cursor:pointer;border-left:4px solid var(--ec,var(--border))}
+.perfil-cal .celda.vacia{visibility:hidden}
+.perfil-cal .celda.futura{cursor:default;opacity:.45;border-left-color:var(--border)}
+.perfil-cal .celda.libre{background:var(--surface)}
+.perfil-cal .celda.es-hoy{box-shadow:0 0 0 2px var(--green)}
+.perfil-cal .celda .num{font-weight:700;font-size:13px}
+.perfil-cal .celda .horas{font-size:12px;font-variant-numeric:tabular-nums;color:var(--text-soft)}
+.perfil-cal .celda .estado{font-size:11px;font-weight:600;margin-top:auto}
+.perfil-cal .celda .corr{position:absolute;top:6px;right:8px;font-size:11px;color:var(--text-muted)}
+@media (max-width:640px){.perfil-cal .celda{min-height:60px;padding:5px}.perfil-cal .celda .horas{font-size:10.5px}}
+.leyenda-perfil{display:flex;gap:12px;flex-wrap:wrap;margin:10px 0 16px;font-size:12px;color:var(--text-soft)}
+.leyenda-perfil .ley i{display:inline-block;width:10px;height:10px;border-radius:3px;background:var(--ec);margin-right:5px;vertical-align:-1px}
+.perfil-listas{display:grid;grid-template-columns:repeat(auto-fit,minmax(260px,1fr));gap:14px}
+.perfil-listas ul{margin:6px 0 0 16px;padding:0;font-size:13px;color:var(--text-soft)}
 /* Registro de jornada LFT: correcciones, eventos, descargas y aviso */
 .barra-mes-chk{display:flex;gap:10px;align-items:center;justify-content:space-between;flex-wrap:wrap;margin-bottom:12px}
 .barra-mes-chk .selector-mes{margin-bottom:0}
