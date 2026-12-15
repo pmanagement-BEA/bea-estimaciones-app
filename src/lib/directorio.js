@@ -8,6 +8,9 @@ export const ROLES_APP = [
   ['lectura', 'Solo lectura (ve todos los proyectos, no edita — p. ej. Facturación)'],
 ]
 
+/** Dirección General (por puesto: Dirección General, Director General, CEO o DG). Misma regla que public.es_direccion_general(). */
+export const esDireccionGeneral = puesto => /direcci[oó]n general|director(a)? general|\bceo\b|\bdg\b/i.test(puesto || '')
+
 export function isReadOnlyRole(profile) {
   return profile?.role === 'lectura'
 }
