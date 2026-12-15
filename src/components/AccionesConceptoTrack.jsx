@@ -4,6 +4,7 @@ import { useAuth } from '../hooks/useAuth'
 import { fmtMoney } from '../utils/format'
 import { textoMes } from '../lib/proyecciones'
 import { estadoConcepto, agregarAProyecciones, marcarCompletoEnBorrador } from '../lib/trackConcepto'
+import { cargarHorasConceptos, fmtH, semaforo } from '../lib/topes'
 
 /**
  * Al elegir un concepto del contrato en Track: cómo va (¿cobrado? ¿proyectado? ¿en el borrador?)
@@ -14,12 +15,14 @@ export default function AccionesConceptoTrack({ projectId, conceptId, onCambio }
   const [st, setSt] = useState(undefined)
   const [ocupado, setOcupado] = useState(false)
   const [version, setVersion] = useState(0)
+  const [horas, setHoras] = useState(null)
 
   useEffect(() => {
-    setSt(undefined)
+    setSt(undefined); setHoras(null)
     if (!projectId || !conceptId) return
     let vivo = true
     estadoConcepto(projectId, conceptId).then(x => vivo && setSt(x)).catch(() => vivo && setSt(null))
+    cargarHorasConceptos(projectId).then(m => vivo && setHoras(m?.[conceptId] || null)).catch(() => {})
     return () => { vivo = false }
   }, [projectId, conceptId, version])
 
@@ -37,6 +40,11 @@ export default function AccionesConceptoTrack({ projectId, conceptId, onCambio }
   return (
     <div className="acc-concepto-trk">
       <span className="txt"><b>{st.concept.key}</b> {st.concept.description}</span>
+      {horas?.tope > 0 && (
+        <span className={`hc-chip ${semaforo(horas)}`} title={`${fmtH(horas.usadas)} usadas de ${fmtH(horas.tope)} (Toggl + Track)`}>
+          {horas.topado ? '🔒 En su tope: pide al coordinador que lo libere' : `quedan ${fmtH(Math.max(0, horas.restantes))} de ${fmtH(horas.tope)}`}
+        </span>
+      )}
       <span className="estados">
         <span className={`chip ${st.cobrado ? 'si' : 'no'}`}>{st.cobrado ? '✓ Cobrado' : `Cobrado: falta ${fmtMoney(st.porEstimar, moneda)}`}</span>
         {!st.cobrado && <span className={`chip ${st.proyectado ? 'si' : 'no'}`}>{st.proyectado ? `✓ Proyectado ${textoMes(st.proyectado.mes)}` : 'Sin proyectar'}</span>}

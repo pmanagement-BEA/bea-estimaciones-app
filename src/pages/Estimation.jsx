@@ -20,6 +20,8 @@ import { isReadOnlyRole, fetchDirectorio, fetchProjectMembers } from '../lib/dir
 import { useAjeno, AVISO_AJENO } from '../hooks/useAjeno'
 import { descargarReporteExcel, AREAS_REPORTE, ETIQUETA_AREA } from '../lib/reporteExcel'
 import LogoCliente, { leerLogoCliente } from '../components/LogoCliente'
+import { cargarHorasConceptos, sincronizarTopes, esCoordinadorDe } from '../lib/topes'
+import { CeldaHoras } from '../components/HorasConcepto'
 
 // Lo que pasa del reporte anterior al nuevo: lo que sigue vigente (lo realizado en el mes empieza vacío)
 const CAMPOS_HEREDADOS = ['acciones_pendientes', 'informacion_pendiente', 'riesgos', 'no_riesgos', 'entregables', 'resumen_proyecto',
@@ -105,6 +107,20 @@ export default function Estimation() {
   const togglFileRef    = useRef(null)
 
   useEffect(() => { fetchAll() }, [id, estId])
+
+  // Horas por concepto (tope del RC-OP-43 repartido por monto, Toggl + Track). null: la migración todavía no está.
+  const [horasC, setHorasC] = useState(null)
+  const [esCoordProy, setEsCoordProy] = useState(false)
+  const recargarHoras = () => project?.id && cargarHorasConceptos(project.id).then(setHorasC)
+  useEffect(() => {
+    if (!project?.id) return
+    let vivo = true
+    cargarHorasConceptos(project.id).then(h => vivo && setHorasC(h))
+    esCoordinadorDe(project.id).then(x => vivo && setEsCoordProy(x))
+    // Recalcula el tope automático en segundo plano (solo coordinación/PMO, que ven todas las horas)
+    sincronizarTopes(project).then(ok => ok && vivo && cargarHorasConceptos(project.id).then(h => vivo && setHorasC(h))).catch(() => {})
+    return () => { vivo = false }
+  }, [project?.id])
   // Permisos por área: se calculan cuando ya cargaron el proyecto y el perfil (el perfil llega después del primer render)
   useEffect(() => {
     if (project?.id && profile?.id) permisosProyecto(project, profile).then(setPerms)
@@ -951,11 +967,12 @@ export default function Estimation() {
                           <th style={{ width: 70 }}>Mes</th>
                           <th className="num" style={{ width: 100 }}>% Parcial</th>
                           <th style={{ width: 110 }}>Atraso</th>
+                          {horasC && <th className="num" style={{ width: 120 }} title="Horas usadas (Toggl + Track) contra el tope del concepto">Horas</th>}
                         </tr>
                       </thead>
                       <tbody>
                         {(d.concepts || []).length === 0 ? (
-                          <tr><td colSpan={11} style={{ textAlign: 'center', color: 'var(--text-muted)', padding: 14 }}>Sin conceptos configurados</td></tr>
+                          <tr><td colSpan={horasC ? 12 : 11} style={{ textAlign: 'center', color: 'var(--text-muted)', padding: 14 }}>Sin conceptos configurados</td></tr>
                         ) : (d.concepts || []).map(c => {
                           const monto = amountOf(c, d)
                           const anterior = acumMap[c.id] || 0
@@ -985,6 +1002,7 @@ export default function Estimation() {
                                 <td className="num" style={{ color: 'var(--green-dark)' }}>{fmtMoney(anterior, project.currency)}</td>
                                 <td className="num">{fmtMoney(0, project.currency)}</td>
                                 <td></td><td></td><td></td>
+                                {horasC && <CeldaHoras h={horasC[c.id]} concepto={c} esCoord={esCoordProy} alCambiar={recargarHoras} />}
                               </tr>
                             )
                           }
@@ -1088,6 +1106,7 @@ export default function Estimation() {
                                     onChange={e => scheduleItemSave(c.id, { ...item, cause: e.target.value }, d, c)} />
                                 )}
                               </td>
+                              {horasC && <CeldaHoras h={horasC[c.id]} concepto={c} esCoord={esCoordProy} alCambiar={recargarHoras} />}
                             </tr>
                           )
                         })}

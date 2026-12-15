@@ -365,6 +365,21 @@ input[type="checkbox"]{width:16px;height:16px;cursor:pointer;accent-color:var(--
 .filtros-proy{display:flex;gap:10px;flex-wrap:wrap;align-items:center;padding:10px 14px}
 .filtros-proy label{font-size:12px;display:flex;gap:6px;align-items:center}
 .selector-mes{display:flex;gap:8px;align-items:center;flex-wrap:wrap;margin-bottom:12px}
+/* Horas por concepto (tope y candado) */
+td.horas-c{font-size:12px;white-space:nowrap}
+.hc-btn{all:unset;cursor:pointer;display:block;text-align:right;border-radius:6px;padding:2px 4px}
+.hc-btn:hover{background:var(--surface-2)}
+.hc-linea{font-variant-numeric:tabular-nums;font-weight:600;color:var(--text)}
+.hc-tope{font-weight:400;color:var(--text-muted)}
+.hc-barra{height:5px;border-radius:99px;background:var(--surface-2);overflow:hidden;margin:4px 0 2px}
+.hc-barra span{display:block;height:100%;background:var(--ec,var(--green))}
+.hc-quedan{font-size:11px;color:var(--ec,var(--text-muted));font-weight:600}
+.hc-chip{display:inline-block;font-size:12px;font-weight:600;padding:3px 9px;border-radius:99px;background:var(--surface-2);color:var(--ec,var(--text-soft));border:1px solid var(--ec,var(--border))}
+.hc-resumen{display:grid;grid-template-columns:repeat(3,1fr);gap:8px;margin-bottom:12px}
+.hc-resumen div{display:flex;flex-direction:column;padding:8px 10px;border:1px solid var(--border);border-radius:8px;background:var(--surface)}
+.hc-resumen span{font-size:11px;text-transform:uppercase;letter-spacing:.04em;color:var(--text-muted)}
+.hc-resumen b{font-size:18px;font-variant-numeric:tabular-nums}
+.hc-resumen small{font-size:11px;color:var(--text-muted)}
 /* Ventana obligatoria para checar entrada */
 .checada-obligatoria{z-index:3000;backdrop-filter:blur(4px)}
 .modal-rh.obligatoria{max-width:440px;text-align:center}
