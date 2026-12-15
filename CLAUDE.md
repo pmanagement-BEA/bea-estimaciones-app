@@ -2,7 +2,7 @@
 
 La BEApp es la app interna de **BEA (Bioconstrucción y Energía Alternativa)**, consultora mexicana de Commissioning (Cx), LEED y modelación energética. La usa el PMO y todo el equipo para estimaciones mensuales de cobro, aditivas, proyecciones, indicadores, horas (Track), checador, vacaciones y LEED v5.
 
-**Está en producción con datos reales.** Cada cambio que llega a `main` se publica solo en unos minutos en https://pmanagement-bea.github.io/bea-estimaciones-app/ y lo ve toda la empresa.
+**Está en producción con datos reales.** Cada cambio que llega a `main` se publica solo en unos minutos en https://app.bioconstruccion.com.mx/ y lo ve toda la empresa.
 
 - Responde y escribe todo en **español de México**: textos de la app, commits, PRs, comentarios del código.
 - El dueño funcional es **Héctor González** (PMO). Las decisiones de negocio son suyas; si algo no está claro, pregúntale antes de inventar una regla.
@@ -36,7 +36,7 @@ rama → commits → push → PR → (revisión) → merge a main → GitHub Act
 - Commits y títulos de PR en español, en una línea que diga el efecto para el usuario, con prefijo del módulo: `Indicadores: …`, `LEED v5: …`, `Estimaciones: …`, `Track: …`. Así está todo el historial.
 - Solo fusiona cuando Héctor lo pida o lo apruebe. Si te pide "súbelo", eso incluye fusionar y confirmar que el deploy terminó.
 - Los usuarios con la app abierta ven una barra "Hay una versión nueva → Actualizar" (`src/components/VersionNueva.jsx`); no hace falta avisarles.
-- Base de la app: `/bea-estimaciones-app/` (en `vite.config.js`, `index.html`, `public/404.html` y los `replace(/^\/bea-estimaciones-app/…)` de `TopBar.jsx` y `BarraLateral.jsx`). Si algún día cambia el dominio o el nombre del repo, hay que cambiar todos esos lugares.
+- La app vive en la raíz del dominio `app.bioconstruccion.com.mx` (`base: '/'` en `vite.config.js`; dominio propio configurado en GitHub → Settings → Pages y registro CNAME `app → pmanagement-bea.github.io` en el DNS de GoDaddy). Usa siempre `import.meta.env.BASE_URL` para rutas de archivos de `public/`, nunca rutas fijas. Si cambia el dominio, también hay que actualizar la Site URL y las Redirect URLs de Supabase Auth.
 
 **Local:** `npm install` y luego `npm run dev` (puerto 5174). Necesita `.env.local` con `VITE_SUPABASE_URL` y `VITE_SUPABASE_ANON_KEY` (ver `.env.example`; **nunca subas `.env.local`** ni pegues llaves en código, commits o PRs). Ojo: en local la app apunta a la **misma base de producción**; lo que guardes ahí es real.
 

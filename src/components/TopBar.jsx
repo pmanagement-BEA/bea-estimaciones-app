@@ -17,7 +17,7 @@ export default function TopBar({ profile, onSignOut }) {
   const cambiarTema = () => { const t = tema === 'dark' ? 'light' : 'dark'; aplicarTema(t); setTema(t) }
   const navigate = useNavigate()
   const { pathname } = useLocation()
-  const ruta = pathname.replace(/^\/bea-estimaciones-app/, '') || '/'
+  const ruta = pathname || '/'
   const enInicio = ruta === '/'
   const seccion = enInicio ? null : seccionDe(ruta)
   const iniciales = (profile?.nombre || profile?.email || '?').split(/\s+/).filter(Boolean).slice(0, 2).map(x => x[0]).join('').toUpperCase()

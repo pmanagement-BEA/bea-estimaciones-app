@@ -6,8 +6,8 @@
   <script>
     // GitHub Pages SPA redirect: guarda la ruta y redirige a index.html
     var path = window.location.pathname;
-    var base = '/bea-estimaciones-app';
-    var route = path.replace(base, '') || '/';
+    var base = '';
+    var route = path || '/';
     sessionStorage.setItem('spa-redirect', route + window.location.search + window.location.hash);
     // ?v= evita que el navegador abra la copia vieja de la app que guarda en caché (hasta 10 min)
     window.location.replace(base + '/?v=' + Date.now());
