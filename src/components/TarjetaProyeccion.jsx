@@ -1,3 +1,4 @@
+import ChipProyecto from './ChipProyecto'
 import { COLOR_AREA } from '../lib/proyecciones'
 import { fmtMoney } from '../utils/format'
 
@@ -40,7 +41,7 @@ export default function TarjetaProyeccion({
         <div>
           <div className="linea-nombre">
             {plegable && <span className="flecha">{visible ? '▾' : '▸'}</span>}
-            <a onClick={e => { parar(e); alAbrir?.() }} className="nombre">{p.name}</a>
+            <a onClick={e => { parar(e); alAbrir?.() }} className="nombre"><ChipProyecto proyecto={p} tam={9} /> {p.name}</a>
             {alVerEstimacion && <button type="button" className="ojito" onClick={e => { parar(e); alVerEstimacion() }} title="Ver la última estimación" aria-label={`Ver la última estimación de ${p.name}`}>👁</button>}
           </div>
           <div className="sub">

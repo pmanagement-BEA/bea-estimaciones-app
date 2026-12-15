@@ -1,6 +1,7 @@
 // Cobranza: cada estimación Enviada con su factura y su cobro. Alimenta cartera, cartera vencida,
 // cobrado del mes y días de cobro en Indicadores y Finanzas.
 import { useCallback, useEffect, useMemo, useState } from 'react'
+import ChipProyecto from '../components/ChipProyecto'
 import { useNavigate } from 'react-router-dom'
 import { useAuth } from '../hooks/useAuth'
 import { useVeDesempeno } from '../hooks/useVeDesempeno'
@@ -24,7 +25,7 @@ function Fila({ f, sel, alternar, sinColumnas, alGuardar }) {
   return (
     <tr className={f.arranque ? 'cob-arranque' : ''}>
       <td className="no-print"><input type="checkbox" checked={sel} onChange={() => alternar(f.e.id)} aria-label="Seleccionar" /></td>
-      <td><b>{f.p.name}</b><div className="sub">{f.p.client || '—'} · #{String(f.e.number).padStart(3, '0')} · {textoMes(f.mes)}{f.arranque ? ' · acumulada de arranque' : ''}</div></td>
+      <td><b><ChipProyecto proyecto={f.p} tam={9} /> {f.p.name}</b><div className="sub">{f.p.client || '—'} · #{String(f.e.number).padStart(3, '0')} · {textoMes(f.mes)}{f.arranque ? ' · acumulada de arranque' : ''}</div></td>
       <td className="n">{fmt(f.monto)}{f.moneda === 'USD' ? ' USD' : ''}</td>
       <td><input type="date" className="input cob-input" value={fac} disabled={sinColumnas} onChange={e => { setFac(e.target.value); guardar({ fechaFactura: e.target.value, fechaCobro: e.target.value ? cob : '' }) }} aria-label="Fecha de factura" /></td>
       <td><input className="input cob-input cob-folio" value={folio} disabled={sinColumnas} placeholder="Folio" onChange={e => setFolio(e.target.value)} onBlur={() => guardar({})} aria-label="Folio de factura" /></td>

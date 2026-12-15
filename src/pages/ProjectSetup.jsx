@@ -1,5 +1,6 @@
 import { useState, useEffect, useCallback, useRef } from 'react'
 import { useNavigate, useParams } from 'react-router-dom'
+import { PALETA_PROYECTOS, colorProyecto } from '../lib/colores'
 import { supabase } from '../lib/supabase'
 import { toast } from '../components/Toast'
 import Modal from '../components/Modal'
@@ -198,6 +199,8 @@ export default function ProjectSetup() {
         dias_credito: Number.isFinite(+p.dias_credito) ? +p.dias_credito : 30,
         motivo_pausa: p.motivo_pausa || '',
       } : {}),
+      // Color del proyecto, solo si la base ya tiene la columna (migration_2026_12_proyecto_bitacora.sql)
+      ...('color' in p ? { color: p.color || null } : {}),
     }).eq('id', p.id)
     setSaving(false)
     if (error) toast('Error al guardar', true)
@@ -578,6 +581,17 @@ export default function ProjectSetup() {
           <Field label="Cliente">
             <input value={project.client} onChange={e => setProjectField('client', e.target.value)} />
           </Field>
+          {'color' in project && (
+            <Field label="Color del proyecto">
+              <div className="paleta-proy" role="radiogroup" aria-label="Color del proyecto">
+                {PALETA_PROYECTOS.map(c => (
+                  <button key={c} type="button" role="radio" aria-checked={colorProyecto(project) === c} aria-label={c}
+                    className={colorProyecto(project) === c ? 'sel' : ''} style={{ background: c }} onClick={() => setProjectField('color', c)} />
+                ))}
+              </div>
+              <div className="sub" style={{ fontSize: 11.5, marginTop: 3 }}>Así se reconoce el proyecto en toda la BEApp (lista, estimaciones, proyecciones, Track).</div>
+            </Field>
+          )}
           <Field label="Ubicación">
             <input value={project.location} onChange={e => setProjectField('location', e.target.value)} placeholder="Calle, número, colonia, municipio, estado" />
             {/leed/i.test(project.service_type || '') && <div className="sub" style={{ fontSize: 11.5, marginTop: 3 }}>Para LEED v5 captura la dirección completa del predio: con ella se llenan solas las evaluaciones de resiliencia climática, impacto humano y carbono.</div>}
