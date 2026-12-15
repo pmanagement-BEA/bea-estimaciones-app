@@ -165,11 +165,102 @@ async function todas(tabla, armar) {
 
 /** Franjas vigentes (sin las borradas) y ediciones de un rango; de una persona o de todas (solo admin). */
 export async function cargarChecadas({ desde, hasta, email = null }) {
-  const [checadas, ediciones, ausencias] = await Promise.all([
+  const [checadas, ediciones, ausencias, eventos, correcciones] = await Promise.all([
     todas('checadas', q => { q = q.gte('fecha', desde).lte('fecha', hasta).eq('borrada', false); return (email ? q.eq('email', email) : q).order('entrada', { ascending: true }) }),
     todas('checadas_ediciones', q => { q = q.gte('fecha', desde).lte('fecha', hasta); return (email ? q.eq('email', email) : q).order('hecho_en', { ascending: false }) }),
     // Ausencias aprobadas que tocan el rango (si la tabla todavía no existe, sin ausencias)
     todas('ausencias', q => { q = q.eq('estado', 'aprobada').lte('inicio', hasta).gte('fin', desde); return (email ? q.eq('email', email) : q).order('inicio') }).catch(() => []),
+    // Registro de jornada (LFT) y correcciones pedidas; si la migración todavía no está, vacío
+    todas('checadas_eventos', q => { q = q.gte('fecha', desde).lte('fecha', hasta); return (email ? q.eq('email', email) : q).order('id', { ascending: true }) }).catch(() => []),
+    todas('checadas_correcciones', q => { q = q.gte('fecha', desde).lte('fecha', hasta); return (email ? q.eq('email', email) : q).order('solicitado_en', { ascending: false }) }).catch(() => []),
   ])
-  return { checadas, ediciones, ausencias }
+  return { checadas, ediciones, ausencias, eventos, correcciones }
+}
+
+// ── Registro de jornada conforme a la LFT (art. 132 fr. XXXIV) ──
+// Cada checada deja un evento en checadas_eventos: hora del servidor, ubicación (si la persona la permite), dispositivo y
+// un sello encadenado. La bitácora no se puede cambiar ni borrar; las correcciones las aprueba el jefe directo.
+
+export const VERSION_AVISO = 'checador-v1-2026-12'
+const CLAVE_AVISO = e => `bea_aviso_checador:${e}`
+
+/** Aviso de privacidad aceptado: { version, ubicacion } o null. */
+export async function cargarConsentimiento(email) {
+  const { data, error } = await supabase.from('checador_consentimiento').select('version, ubicacion').eq('email', email).maybeSingle()
+  if (!error) return data?.version === VERSION_AVISO ? data : null
+  try { const x = JSON.parse(localStorage.getItem(CLAVE_AVISO(email)) || 'null'); return x?.version === VERSION_AVISO ? x : null } catch { return null }
+}
+
+export async function guardarConsentimiento(email, ubicacion) {
+  const fila = { email, version: VERSION_AVISO, ubicacion, aceptado_en: new Date().toISOString() }
+  const { error } = await supabase.from('checador_consentimiento').upsert(fila)
+  try { localStorage.setItem(CLAVE_AVISO(email), JSON.stringify(fila)) } catch { /* sin almacenamiento */ }
+  return !error
+}
+
+/** Ubicación del navegador para la checada: { lat, lon, precision } o null (sin permiso, sin señal o tarda más de 8 s). */
+export function obtenerUbicacion() {
+  if (typeof navigator === 'undefined' || !navigator.geolocation) return Promise.resolve(null)
+  return new Promise(res => {
+    const t = setTimeout(() => res(null), 9000)
+    navigator.geolocation.getCurrentPosition(
+      p => { clearTimeout(t); res({ lat: p.coords.latitude, lon: p.coords.longitude, precision: p.coords.accuracy }) },
+      () => { clearTimeout(t); res(null) },
+      { enableHighAccuracy: true, timeout: 8000, maximumAge: 60000 })
+  })
+}
+
+/** Texto corto del dispositivo (navegador y sistema). */
+export function dispositivo() {
+  const ua = typeof navigator === 'undefined' ? '' : navigator.userAgent || ''
+  const so = /iPhone|iPad/.test(ua) ? 'iOS' : /Android/.test(ua) ? 'Android' : /Mac OS X/.test(ua) ? 'Mac' : /Windows/.test(ua) ? 'Windows' : 'Otro'
+  const nav = /Edg\//.test(ua) ? 'Edge' : /CriOS|Chrome\//.test(ua) ? 'Chrome' : /Safari\//.test(ua) ? 'Safari' : /Firefox\//.test(ua) ? 'Firefox' : 'Navegador'
+  return `${nav} · ${so}${/Mobi/.test(ua) ? ' · celular' : ''}`
+}
+
+/** Checa entrada o salida. Con ubicación si la persona la permitió. Si la migración LFT no está, checa como antes. */
+export async function checarAhora({ ubicacion = false } = {}) {
+  const pos = ubicacion ? await obtenerUbicacion() : null
+  const args = { p_nota: '', p_lat: pos?.lat ?? null, p_lon: pos?.lon ?? null, p_precision: pos?.precision ?? null, p_dispositivo: dispositivo() }
+  let { data, error } = await supabase.rpc('checar', args)
+  if (error && /function|parameter|argument/i.test(error.message) && /checar/i.test(error.message)) ({ data, error } = await supabase.rpc('checar'))
+  if (error) throw error
+  return { checada: data, conUbicacion: !!pos }
+}
+
+export const TIPO_EVENTO = { entrada: 'Entrada', salida: 'Salida', correccion: 'Corrección' }
+export const ORIGEN_EVENTO = { reloj: 'Checador', correccion: 'Corrección aprobada', rh: 'Corrección de RH', woffu: 'Importado de Woffu', historico: 'Registro anterior' }
+export const ligaMapa = e => (e.lat != null ? `https://www.google.com/maps?q=${e.lat},${e.lon}` : null)
+
+const celdaCsv = v => { const t = v == null ? '' : String(v); return /[",\n;]/.test(t) ? `"${t.replace(/"/g, '""')}"` : t }
+const filaCsv = a => a.map(celdaCsv).join(',')
+
+/** CSV del registro de jornada (bitácora) para entregar a la persona o a la autoridad. */
+export function csvRegistro(eventos, nombres = {}) {
+  const fechaHoraLarga = t => new Date(t).toLocaleString('es-MX', { timeZone: ZONA, year: 'numeric', month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit', second: '2-digit', hourCycle: 'h23' })
+  const cab = ['Persona', 'Correo', 'Día', 'Fecha y hora (Monterrey)', 'Evento', 'Origen', 'Latitud', 'Longitud', 'Precisión (m)', 'Dispositivo', 'Registrado por', 'Detalle', 'Sello']
+  const filas = eventos.map(e => [
+    nombres[e.email] || e.email, e.email, e.fecha, fechaHoraLarga(e.momento), TIPO_EVENTO[e.tipo] || e.tipo, ORIGEN_EVENTO[e.origen] || e.origen,
+    e.lat ?? '', e.lon ?? '', e.precision_m ?? '', e.dispositivo || '', nombres[e.registrado_por] || e.registrado_por || '',
+    e.tipo === 'correccion' ? `Motivo: ${e.detalle?.motivo || ''}` : '', e.hash,
+  ])
+  return '\ufeff' + [filaCsv(cab), ...filas.map(filaCsv)].join('\n')
+}
+
+/** CSV de la jornada por día (entrada, salida, horas) a partir de los días de resumenPeriodo. */
+export function csvJornada(dias, nombre, correo) {
+  const cab = ['Persona', 'Correo', 'Día', 'Tipo de día', 'Entrada', 'Salida', 'Horas', 'Esperadas', 'Diferencia', 'Franjas', 'Editado']
+  const h = ms => (ms / 3600000).toFixed(2)
+  const filas = [...dias].reverse().map(d => [nombre, correo, d.fecha, d.tipo, d.entrada ? hhmm(d.entrada) : '', d.salida && d.salida !== 'ahora' ? hhmm(d.salida) : d.salida === 'ahora' ? 'dentro' : '',
+    h(d.ms), h(d.esperadas || 0), h(d.diferencia || 0), d.franjas.map(f => `${hhmm(f.entrada)}-${f.salida ? hhmm(f.salida) : ''}`).join(' '), d.ediciones.length ? 'sí' : ''])
+  return '\ufeff' + [filaCsv(cab), ...filas.map(filaCsv)].join('\n')
+}
+
+/** Descarga un texto como archivo. */
+export function descargarTexto(texto, nombre, tipo = 'text/csv;charset=utf-8') {
+  const a = document.createElement('a')
+  a.href = URL.createObjectURL(new Blob([texto], { type: tipo }))
+  a.download = nombre
+  a.click()
+  setTimeout(() => URL.revokeObjectURL(a.href), 1000)
 }

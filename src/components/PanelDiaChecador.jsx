@@ -1,16 +1,22 @@
 import { useState } from 'react'
 import { supabase } from '../lib/supabase'
 import { toast } from './Toast'
-import { HORARIO, nombreDia, esEvento, diaIso, hhmm, hhmmss, textoDiaLargo, textoHoras, fechaHora, aInstante, sumarDias, abierta, sinSalida } from '../lib/checador'
+import { HORARIO, nombreDia, esEvento, diaIso, hhmm, hhmmss, textoDiaLargo, textoHoras, fechaHora, aInstante, sumarDias, abierta, sinSalida, TIPO_EVENTO, ORIGEN_EVENTO, ligaMapa } from '../lib/checador'
 
 const TIPO = { laborable: 'Día laborable', descanso: 'Fin de semana', festivo: 'Día festivo' }
 const textoFranjas = fs => (fs?.length ? fs.map(f => `${hhmm(f.entrada)}–${f.salida ? hhmm(f.salida) : '…'}`).join(', ') : 'sin franjas')
 
+const ESTADO_CORR = { pendiente: 'Pendiente de aprobar', aprobada: 'Aprobada', rechazada: 'Rechazada', cancelada: 'Cancelada' }
+
 /**
- * Detalle de un día: horario de referencia, franjas checadas, totales e historial de ediciones.
- * Con `puedeEditar`, permite cambiar las franjas (queda marcado EDITADO, con motivo).
+ * Detalle de un día: horario de referencia, franjas checadas, totales, registro de jornada (no editable) y correcciones.
+ * modo 'propio': la persona pide una corrección (la aprueba su jefe directo).
+ * modo 'rh': RH corrige directo el día de otra persona, con motivo. Todo queda en el registro.
+ * eventos / correcciones: los de este día (vacíos si la migración LFT todavía no está).
  */
-export default function PanelDiaChecador({ dia, email, nombre, nombrePorEmail = {}, puedeEditar, onCerrar, onGuardado, anterior, siguiente }) {
+export default function PanelDiaChecador({ dia, email, nombre, nombrePorEmail = {}, modo = null, eventos = [], correcciones = [], onCerrar, onGuardado, anterior, siguiente }) {
+  const puedeEditar = !!modo
+  const pendiente = correcciones.find(c => c.estado === 'pendiente')
   const [editando, setEditando] = useState(false)
   const [filas, setFilas] = useState([])
   const [motivo, setMotivo] = useState('')
@@ -40,12 +46,24 @@ export default function PanelDiaChecador({ dia, email, nombre, nombrePorEmail = 
       return { entrada, salida }
     })
     setGuardando(true)
-    const { error } = await supabase.rpc('editar_dia', { p_email: email, p_fecha: dia.fecha, p_tramos: tramos, p_motivo: motivo.trim() })
+    let { error } = modo === 'propio'
+      ? await supabase.rpc('solicitar_correccion', { p_fecha: dia.fecha, p_tramos: tramos, p_motivo: motivo.trim() })
+      : await supabase.rpc('editar_dia', { p_email: email, p_fecha: dia.fecha, p_tramos: tramos, p_motivo: motivo.trim() })
+    // Sin la migración LFT todavía: la persona edita como antes
+    if (error && modo === 'propio' && /solicitar_correccion/.test(error.message)) ({ error } = await supabase.rpc('editar_dia', { p_email: email, p_fecha: dia.fecha, p_tramos: tramos, p_motivo: motivo.trim() }))
     setGuardando(false)
     if (error) { toast(error.message, true); return }
-    toast('Día editado ✓ (queda marcado como EDITADO)')
+    toast(modo === 'propio' ? 'Corrección enviada ✓ Le llegó a tu jefe para aprobarla' : 'Día corregido ✓ (queda en el registro)')
+    window.dispatchEvent(new Event('bea:avisos'))
     setEditando(false)
     onGuardado?.()
+  }
+
+  async function cancelarPendiente() {
+    if (!window.confirm('¿Cancelar la corrección que pediste?')) return
+    const { error } = await supabase.rpc('cancelar_correccion', { p_id: pendiente.id })
+    if (error) { toast(error.message, true); return }
+    toast('Corrección cancelada'); onGuardado?.()
   }
 
   const quien = e => nombrePorEmail[e] || (e === email ? nombre : e)
@@ -107,9 +125,41 @@ export default function PanelDiaChecador({ dia, email, nombre, nombrePorEmail = 
               ))}
               <button type="button" className="btn-agregar" onClick={agregar}>＋ Agregar franja</button>
               <div className="nota">Salida vacía solo en la última franja de hoy. Una salida menor que la entrada cuenta al día siguiente.</div>
-              <label className="motivo">Motivo de la edición <span>(obligatorio, queda en el historial)</span>
+              <div className="nota">{modo === 'propio' ? 'Tu jefe directo recibe la corrección y, al aprobarla, se aplica. Lo que checaste originalmente queda en el registro.' : 'Corrección de RH: se aplica de inmediato y queda en el registro con tu nombre y el motivo.'}</div>
+              <label className="motivo">Motivo <span>(obligatorio, queda en el registro)</span>
                 <textarea rows={2} maxLength={300} value={motivo} placeholder="Ej. Olvidé checar la salida" onChange={e => setMotivo(e.target.value)} />
               </label>
+            </div>
+          )}
+
+          {correcciones.length > 0 && (
+            <div className="bloque correcciones-dia">
+              <div className="lbl">Correcciones pedidas</div>
+              {correcciones.map(c => (
+                <div key={c.id} className={`correccion-item ${c.estado}`}>
+                  <div><span className={`chip-corr ${c.estado}`}>{ESTADO_CORR[c.estado] || c.estado}</span> · pedida {fechaHora(c.solicitado_en)}{c.resuelto_por && c.estado !== 'cancelada' ? <> · por {quien(c.resuelto_por)}</> : null}</div>
+                  <div className="motivo-txt">“{c.motivo}”</div>
+                  <div className="cambio"><span>Antes:</span> {textoFranjas(c.antes)}</div>
+                  <div className="cambio"><span>Pide:</span> {textoFranjas(c.tramos)}</div>
+                  {c.comentario && <div className="cambio"><span>Respuesta:</span> {c.comentario}</div>}
+                </div>
+              ))}
+            </div>
+          )}
+
+          {eventos.length > 0 && (
+            <div className="bloque registro-dia">
+              <div className="lbl">Registro de jornada <span className="sub">(no se puede cambiar ni borrar)</span></div>
+              <ul className="eventos">
+                {eventos.map(e => (
+                  <li key={e.id}>
+                    <span className="hm">{e.tipo === 'correccion' ? '✎' : hhmmss(e.momento)}</span>
+                    <span className="tipo">{TIPO_EVENTO[e.tipo] || e.tipo}</span>
+                    <span className="origen">{ORIGEN_EVENTO[e.origen] || e.origen}{e.tipo === 'correccion' ? ` · ${fechaHora(e.momento)} · ${quien(e.registrado_por)}` : ''}</span>
+                    {ligaMapa(e) ? <a className="mapa" href={ligaMapa(e)} target="_blank" rel="noreferrer" title={`Precisión ±${Math.round(e.precision_m || 0)} m`}>📍 ubicación</a> : e.origen === 'reloj' ? <span className="sin-ubic">sin ubicación</span> : null}
+                  </li>
+                ))}
+              </ul>
             </div>
           )}
 
@@ -135,12 +185,14 @@ export default function PanelDiaChecador({ dia, email, nombre, nombrePorEmail = 
                 <button className="btn btn-outline btn-sm" disabled={!anterior} onClick={anterior} aria-label="Día anterior">‹</button>
                 <button className="btn btn-outline btn-sm" disabled={!siguiente} onClick={siguiente} aria-label="Día siguiente">›</button>
               </div>
-              {puedeEditar && dia.fecha <= hoy && <button className="btn btn-primary btn-sm" onClick={empezar}>✎ Editar día</button>}
+              {puedeEditar && dia.fecha <= hoy && (modo === 'propio' && pendiente
+                ? <button className="btn btn-outline btn-sm" onClick={cancelarPendiente}>Cancelar corrección pedida</button>
+                : <button className="btn btn-primary btn-sm" onClick={empezar}>{modo === 'propio' ? '✎ Pedir corrección' : '✎ Corregir día (RH)'}</button>)}
             </>
           ) : (
             <>
               <button className="btn btn-outline btn-sm" onClick={() => setEditando(false)} disabled={guardando}>Cancelar</button>
-              <button className="btn btn-primary btn-sm" onClick={guardar} disabled={guardando}>{guardando ? 'Guardando…' : 'Guardar edición'}</button>
+              <button className="btn btn-primary btn-sm" onClick={guardar} disabled={guardando}>{guardando ? 'Enviando…' : modo === 'propio' ? 'Enviar a mi jefe' : 'Guardar corrección'}</button>
             </>
           )}
         </footer>

@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useState } from 'react'
 import { supabase } from '../../lib/supabase'
 import { toast } from '../Toast'
-import { diaIso } from '../../lib/checador'
+import { diaIso, hhmm, textoDiaLargo, fechaHora } from '../../lib/checador'
 import { saldo, textoDias, cargarAusencias, apruebo, jefeDe, hayJefes } from '../../lib/ausencias'
 import { ChipMotivo, Periodo, BotonComprobante, ListaSolicitudes } from './Ausencias'
 
@@ -56,6 +56,55 @@ export function PorAprobar({ a, persona, motivo, s, alResolver, propia }) {
   )
 }
 
+const textoFranjas = fs => (fs?.length ? fs.map(f => `${hhmm(f.entrada)}–${f.salida ? hhmm(f.salida) : '…'}`).join(', ') : 'sin franjas')
+
+/** Corrección de checadas pedida por alguien del equipo: aprobar la aplica; lo original queda en el registro. */
+function CorreccionPorAprobar({ c, persona, alResolver }) {
+  const [rechazando, setRechazando] = useState(false)
+  const [comentario, setComentario] = useState('')
+  const [ocupado, setOcupado] = useState(false)
+  async function resolver(aprobar) {
+    setOcupado(true)
+    const { error } = await supabase.rpc('resolver_correccion', { p_id: c.id, p_aprobar: aprobar, p_comentario: comentario })
+    setOcupado(false)
+    if (error) { toast(error.message, true); return }
+    toast(aprobar ? 'Corrección aprobada ✓ Ya se aplicó' : 'Corrección rechazada')
+    window.dispatchEvent(new Event('bea:avisos'))
+    alResolver()
+  }
+  return (
+    <div className="por-aprobar correccion">
+      <div className="info">
+        <div className="persona">{persona}</div>
+        <div className="linea"><span className="chip-motivo"><span className="pt" style={{ background: '#0EA5E9' }} />Corrección de checadas</span> <b>{textoDiaLargo(c.fecha)}</b></div>
+        <div className="cambio-corr"><span>Checó:</span> {textoFranjas(c.antes)}</div>
+        <div className="cambio-corr"><span>Pide:</span> <b>{textoFranjas(c.tramos)}</b></div>
+        <div className="obs">“{c.motivo}” · {fechaHora(c.solicitado_en)}</div>
+      </div>
+      {!rechazando ? (
+        <div className="acciones">
+          <button className="btn btn-outline btn-sm" onClick={() => setRechazando(true)} disabled={ocupado}>Rechazar</button>
+          <button className="btn btn-primary btn-sm" onClick={() => resolver(true)} disabled={ocupado}>Aprobar</button>
+        </div>
+      ) : (
+        <div className="rechazo">
+          <textarea rows={2} maxLength={300} placeholder="Motivo del rechazo (obligatorio)" value={comentario} onChange={e => setComentario(e.target.value)} autoFocus />
+          <div className="acciones">
+            <button className="btn btn-outline btn-sm" onClick={() => setRechazando(false)}>Volver</button>
+            <button className="btn btn-sm rojo" onClick={() => resolver(false)} disabled={ocupado || !comentario.trim()}>Rechazar corrección</button>
+          </div>
+        </div>
+      )}
+    </div>
+  )
+}
+
+/** Correcciones de checadas pendientes que se pueden ver (si la migración LFT no está, ninguna). */
+export async function cargarCorreccionesPendientes() {
+  const { data, error } = await supabase.from('checadas_correcciones').select('*').eq('estado', 'pendiente').order('fecha')
+  return error ? [] : data || []
+}
+
 /**
  * Solicitudes por aprobar: las que me tocan como jefe directo (o como RH, si la persona no tiene jefe).
  * A RH además le muestra las que están en curso con sus jefes, solo para que esté al tanto.
@@ -63,20 +112,24 @@ export function PorAprobar({ a, persona, motivo, s, alResolver, propia }) {
  */
 export default function Aprobaciones({ yo, motivos, nombres, gente, admin, datos: datosRH = null, alCambiar }) {
   const [propios, setPropios] = useState(null)
+  const [correcciones, setCorrecciones] = useState([])
   const motivosPorId = useMemo(() => Object.fromEntries(motivos.map(m => [m.id, m])), [motivos])
   const hoy = diaIso()
 
   async function cargar() {
     window.dispatchEvent(new Event('bea:avisos'))
+    cargarCorreccionesPendientes().then(setCorrecciones)
     if (datosRH) { alCambiar?.(); return }
     try { setPropios(await cargarAusencias()) } catch (e) { toast('No se pudo cargar: ' + e.message, true); setPropios({ ausencias: [], asignaciones: [] }) }
   }
-  useEffect(() => { if (!datosRH) cargar() }, [datosRH])
+  useEffect(() => { if (!datosRH) cargar(); else cargarCorreccionesPendientes().then(setCorrecciones) }, [datosRH])
 
   const datos = datosRH || propios
   if (!datos) return <div className="vacio-chk">Cargando…</div>
   const pendientes = datos.ausencias.filter(a => a.estado === 'pendiente').sort((x, y) => x.inicio.localeCompare(y.inicio))
   const mias = pendientes.filter(a => apruebo(yo, a.email, gente, admin))
+  const corrMias = correcciones.filter(c => apruebo(yo, c.email, gente, admin))
+  const corrEnCurso = admin && hayJefes(gente) ? correcciones.filter(c => c.email !== yo && !apruebo(yo, c.email, gente, admin)) : []
   const enCurso = admin && hayJefes(gente) ? pendientes.filter(a => a.email !== yo && !apruebo(yo, a.email, gente, admin)) : []
   const equipo = new Set(gente.filter(g => g.jefe_email === yo).map(g => g.email))
   const visibles = a => admin || equipo.has(a.email)
@@ -87,12 +140,16 @@ export default function Aprobaciones({ yo, motivos, nombres, gente, admin, datos
     <>
       {fuera.length > 0 && <div className="fuera-hoy">Hoy están ausentes: {fuera.map(a => <span key={a.id} className="persona-chip">{nombres[a.email] || a.email} · {motivosPorId[a.motivo_id]?.nombre}</span>)}</div>}
       <div className="section-header"><span className="section-title">Te toca aprobar</span></div>
-      {mias.length === 0 ? <div className="vacio-chk">No tienes solicitudes por aprobar. 🎉</div> : mias.map(a => {
+      {corrMias.map(c => <CorreccionPorAprobar key={'c' + c.id} c={c} persona={nombres[c.email] || c.email} alResolver={cargar} />)}
+      {mias.length === 0 && corrMias.length === 0 ? <div className="vacio-chk">No tienes solicitudes por aprobar. 🎉</div> : mias.map(a => {
         const m = motivosPorId[a.motivo_id]
         const s = m?.con_saldo ? saldo(m.id, datos.asignaciones.filter(x => x.email === a.email), datos.ausencias.filter(x => x.email === a.email)) : null
         return <PorAprobar key={a.id} a={a} persona={nombres[a.email] || a.email} motivo={m} s={s} alResolver={cargar} propia={a.email === yo} />
       })}
 
+      {corrEnCurso.length > 0 && (
+        <div className="fuera-hoy" style={{ marginTop: 12 }}>Correcciones de checadas en curso con sus jefes: {corrEnCurso.map(c => <span key={c.id} className="persona-chip">{nombres[c.email] || c.email} · {c.fecha.slice(5).split('-').reverse().join('/')} · la aprueba {jefeDe(c.email, gente)?.nombre || 'RH'}</span>)}</div>
+      )}
       {enCurso.length > 0 && (
         <>
           <div className="section-header" style={{ marginTop: 18 }}><span className="section-title">En curso con sus jefes</span><span className="sub"> · solo para que estés al tanto</span></div>
