@@ -137,6 +137,7 @@ export default function Directorio() {
   }
 
   const conJefe = rows.some(r => 'jefe_email' in r)
+  const conHD = rows.some(r => 'atiende_helpdesk' in r)
   const q = filter.trim().toLowerCase()
   const visible = rows.filter(r =>
     (areaFilter === 'Todas' || (r.area || 'Sin área') === areaFilter) &&
@@ -263,12 +264,12 @@ export default function Directorio() {
           <table>
             <thead>
               <tr>
-                <th>Nombre</th><th>Correo</th><th>Área</th><th>Puesto</th>{conJefe && <th title="Aprueba sus vacaciones y permisos">Jefe directo</th>}<th>Permisos</th><th className="center">Activo</th>{isCoord && <th>Cuenta</th>}
+                <th>Nombre</th><th>Correo</th><th>Área</th><th>Puesto</th>{conJefe && <th title="Aprueba sus vacaciones y permisos">Jefe directo</th>}{conHD && isCoord && <th title="Categorías del Help Desk que atiende">Help Desk</th>}<th>Permisos</th><th className="center">Activo</th>{isCoord && <th>Cuenta</th>}
               </tr>
             </thead>
             <tbody>
               {visible.length === 0 ? (
-                 <tr><td colSpan={(isCoord ? 7 : 6) + (conJefe ? 1 : 0)} style={{ textAlign: 'center', color: 'var(--text-muted)', padding: 14 }}>
+                 <tr><td colSpan={(isCoord ? 7 : 6) + (conJefe ? 1 : 0) + (conHD && isCoord ? 1 : 0)} style={{ textAlign: 'center', color: 'var(--text-muted)', padding: 14 }}>
                   {rows.length === 0 ? 'El directorio está vacío.' : 'Sin resultados'}
                 </td></tr>
               ) : visible.map(r => (
@@ -294,6 +295,11 @@ export default function Directorio() {
                         {rows.filter(j => j.activo && j.email !== r.email).map(j => <option key={j.email} value={j.email}>{j.nombre}</option>)}
                       </select>
                     : (rows.find(j => j.email === r.jefe_email)?.nombre || '—')}</td>}
+                  {conHD && isCoord && <td className="hd-dir">{['BEApp', 'RH', 'Administración', 'Otro'].map(c => {
+                    const on = (r.atiende_helpdesk || []).includes(c)
+                    return <button key={c} type="button" className={on ? 'on' : ''} title={`${on ? 'Quitar' : 'Atiende'} ${c}`}
+                      onClick={() => updateField(r.email, 'atiende_helpdesk', on ? r.atiende_helpdesk.filter(x => x !== c) : [...(r.atiende_helpdesk || []), c])}>{c === 'Administración' ? 'Adm' : c}</button>
+                  })}</td>}
                   <td>{isCoord
                     ? <select value={r.rol_app} onChange={e => updateField(r.email, 'rol_app', e.target.value)}>
                         {ROLES_APP.map(([v]) => <option key={v} value={v}>{v}</option>)}

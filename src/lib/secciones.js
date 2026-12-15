@@ -15,6 +15,7 @@ export const SECCIONES = [
   { ruta: '/dashboard', nombre: 'Dashboard', desc: 'Avance y cobro de los proyectos', grupo: 'gestion', icono: 'M4 20V10M10 20V4M16 20v-7M22 20H2', activa: p => p.startsWith('/dashboard') },
   { ruta: '/indicadores', nombre: 'Indicadores', desc: 'Indicadores del mes e individuales', grupo: 'gestion', icono: 'M12 3a9 9 0 1 1 0 18a9 9 0 1 1 0-18zM12 12l5-3', activa: p => ['/desempeno', '/indicadores', '/cobranza', '/comercial', '/finanzas'].some(r => p.startsWith(r)), soloDesempeno: true },
   { ruta: '/directorio', nombre: 'Directorio', desc: 'Equipo, áreas y permisos', grupo: 'gestion', icono: 'M9 4.5a3.5 3.5 0 1 1 0 7a3.5 3.5 0 1 1 0-7zM2.5 20c.8-3.5 3.4-5.5 6.5-5.5s5.7 2 6.5 5.5M16 4.5a3.5 3.5 0 0 1 0 7M18.5 14.8c1.6.8 2.6 2.6 3 5.2', activa: p => p.startsWith('/directorio') },
+  { ruta: '/ayuda', nombre: 'Help Desk', desc: 'Pide ayuda a sistemas, RH o administración', grupo: 'gestion', icono: 'M12 3a9 9 0 1 1 0 18a9 9 0 1 1 0-18zM9.5 9.5a2.5 2.5 0 1 1 3.5 2.3c-.6.3-1 .8-1 1.5V14M12 17.5v.01', activa: p => p.startsWith('/ayuda') },
   { ruta: '/checador', nombre: 'Checador', desc: 'Entradas, salidas y ausencias', grupo: 'tiempo', icono: 'M12 5a8 8 0 1 1 0 16a8 8 0 1 1 0-16zM12 9v4l2.5 2.5M9 2h6', activa: p => p.startsWith('/checador') },
 ]
 
