@@ -12,6 +12,9 @@ import { cargarComercial, resumenComercial } from './comercial'
 import { egresosTotales } from './finanzas'
 import { negocio, historico } from './negocio'
 import { analisisRC, indice } from './rcop43'
+import { resumenPeriodo, rangoDelMes, setCalendarioBea, diaIso } from './checador'
+import { cumplimiento } from './reporteChecador'
+import { esDireccionGeneral } from './directorio'
 
 const lower = s => String(s || '').toLowerCase().trim()
 
@@ -37,6 +40,8 @@ export async function cargarIndicadores(mes) {
     cargarComercial().catch(() => ({ sinTablas: true, oportunidades: [], seguimientos: [] })),
     egresosTotales(sumarMeses(mes, -11), mes),
   ])
+  // Checador del mes (cumplimiento para RH); si la migración no está o no hay permiso, sin dato
+  const checador = await supabase.rpc('checador_del_mes', { p_mes: mes }).then(r => (r.error ? null : r.data)).catch(() => null)
   // Nombres de las actividades registradas en Track en el mes y el anterior (para el desglose de horas indirectas)
   const ids = [...new Set(datos.registros.filter(r => (mesDe(r) === mes || mesDe(r) === ant) && r.actividad_id).map(r => r.actividad_id))]
   let actividades = {}
@@ -44,7 +49,7 @@ export async function cargarIndicadores(mes) {
     const { data } = await supabase.from('track_actividades').select('id, nombre').in('id', ids)
     actividades = Object.fromEntries((data || []).map(a => [String(a.id), a.nombre]))
   }
-  return { mes, datos, aditivas, ausencias, motivos, captura, capturaAnt, envios, indices, actividades, comercial, egresos }
+  return { mes, datos, aditivas, ausencias, motivos, captura, capturaAnt, envios, indices, actividades, comercial, egresos, checador }
 }
 
 /** Lo capturado a mano en el mes: { clave: { valor, texto, actualizado_por, updated_at } }. Si la tabla aún no existe, vacío. */
@@ -247,7 +252,7 @@ function indirectasPorActividad(datos, actividades, gente) {
  * Devuelve { r, secciones: [{ ...seccion, indicadores: [...] }], resumen }
  * Cada indicador: { id, codigo, nombre, fuente: 'auto'|'manual', tipo, valor, meta, sentido, tono, frecuencia, nota, detalle }
  */
-export function calcularIndicadores({ mes, datos, aditivas, ausencias: ausenciasTodas = [], motivos, captura, actividades, comercial = { oportunidades: [], seguimientos: [] }, egresos = [] }, hoy = new Date()) {
+export function calcularIndicadores({ mes, datos, aditivas, ausencias: ausenciasTodas = [], motivos, captura, actividades, comercial = { oportunidades: [], seguimientos: [] }, egresos = [], checador = null }, hoy = new Date()) {
   const finMesIso = sumarMeses(mes, 1) + '-01'
   const ausencias = ausenciasTodas.filter(a => String(a.inicio) < finMesIso && String(a.fin) >= mes + '-01')
   const r = calcularDesempeno(datos, hoy)
@@ -578,6 +583,23 @@ export function calcularIndicadores({ mes, datos, aditivas, ausencias: ausencias
           tipo: 'num', sentido: null, meta: null,
           detalle: { tipo: 'tabla', columnas: ['Motivo', 'Días'], filas: Object.entries(porMotivo).sort((a, b) => b[1] - a[1]).map(([m, d]) => [m, { num: d }]) },
         }),
+        ...(checador ? [(() => {
+          // Cumplimiento del checador: días hábiles con llegada a tiempo y jornada completa ÷ días hábiles (sin justificados)
+          if (checador.calendario?.length) setCalendarioBea(checador.calendario)
+          const { desde, hasta } = rangoDelMes(mes)
+          const fin = hasta < diaIso() ? hasta : diaIso()
+          const filas = activos.filter(p => !esDireccionGeneral(p.puesto)).map(p => {
+            const em = String(p.email || '').toLowerCase()
+            const res = resumenPeriodo(desde, fin, checador.checadas.filter(c => c.email === em), [], Date.now(), checador.ausencias.filter(a => a.email === em))
+            return { p, c: cumplimiento(res.dias) }
+          }).filter(x => x.c.habiles > 0)
+          const hab = filas.reduce((t, x) => t + x.c.habiles, 0), ok = filas.reduce((t, x) => t + x.c.cumple, 0)
+          return auto('rh-checador', 'Checador', 'Cumplimiento del checador (llegada a tiempo y jornada completa)', hab ? (ok / hab) * 100 : null, {
+            meta: 95, nota: `${ok} de ${hab} días hábiles · ${filas.length} personas · tolerancia de 10 min`,
+            detalle: { tipo: 'tabla', columnas: ['Persona', 'Días hábiles', 'Cumple', 'Retardos', 'Salió antes', 'Faltas', '% cumplimiento'],
+              filas: filas.sort((a, b) => (a.c.pct ?? 0) - (b.c.pct ?? 0)).map(x => [x.p.nombre, { num: x.c.habiles }, { num: x.c.cumple }, { num: x.c.retardo + x.c.ambos }, { num: x.c.temprana + x.c.ambos }, { num: x.c.falta }, { pct: (x.c.pct ?? 0) * 100 }]) },
+          })
+        })()] : []),
         auto('rh-capacitacion', 'Capacitación', 'Horas de capacitación registradas en el mes', horasCap, { tipo: 'horas', sentido: null, meta: null, nota: 'Actividades de Toggl/Track que dicen "CAP" o "capacitación"' }),
         auto('rh-utilizacion', 'Utilización', 'Utilización promedio por persona (horas ÷ capacidad)', r.totales.utilizacion, { meta: 85, nota: `${r.totales.habiles} días hábiles × 8 h` }),
         auto('rh-indirectas', 'Indirectas', 'Personas con más de 25% de horas indirectas', r.personas.filter(g => g.horas > 0 && g.pctIndirectas > 25).length, {
@@ -636,7 +658,7 @@ const REGLAS = [
   [/^adm-(cobrado|recuperacion|cartera|vencida|dso|plazo)$/, 'Cobranza', 'cobrar'],
   [/^adm-(resultado|egresos|flujo)$/, 'Resultado', 'resultado'],
   [/^rh-(plantilla)$/, 'Plantilla', 'producir'],
-  [/^rh-(ausencias|indirectas)$/, 'Asistencia y horas', 'producir'],
+  [/^rh-(ausencias|indirectas|checador)$/, 'Asistencia y horas', 'producir'],
   [/^rh-(capacitacion|utilizacion)$/, 'Desarrollo', 'producir'],
 ]
 const ETAPA_SECCION = { comercial: 'vender', com: 'vender', admin: 'resultado', calidad: 'resultado', negocio: 'resultado' }

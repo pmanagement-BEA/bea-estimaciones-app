@@ -55,7 +55,7 @@ export function armarReporte(crudo, hoy = new Date()) {
   const ant = sumarMeses(crudo.mes, -1)
   let prev = null
   try {
-    prev = calcularIndicadores({ ...crudo, mes: ant, datos: { ...crudo.datos, mes: ant }, captura: crudo.capturaAnt || {} }, hoy)
+    prev = calcularIndicadores({ ...crudo, mes: ant, datos: { ...crudo.datos, mes: ant }, captura: crudo.capturaAnt || {}, checador: null }, hoy)
   } catch (e) { console.error(e) }
   const prevPorId = Object.fromEntries((prev?.secciones || []).flatMap(s => s.indicadores).map(i => [i.id, i]))
   const capAnt = crudo.capturaAnt || {}
