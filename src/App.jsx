@@ -1,6 +1,8 @@
 import { Suspense, lazy, useState } from 'react'
 import VersionNueva from './components/VersionNueva'
-import { BrowserRouter, Routes, Route, Navigate } from 'react-router-dom'
+import { BrowserRouter, Routes, Route, Navigate, useLocation } from 'react-router-dom'
+import { useSecciones, ve } from './hooks/useSecciones'
+import { seccionDeRuta } from './lib/permisos'
 import { pideContrasena, supabase } from './lib/supabase'
 import CrearContrasena from './pages/CrearContrasena'
 import { useAuth } from './hooks/useAuth'
@@ -8,6 +10,7 @@ import TopBar from './components/TopBar'
 import BarraLateral from './components/BarraLateral'
 import Toast from './components/Toast'
 import ChecadaObligatoria from './components/ChecadaObligatoria'
+import GuardiaProyecto from './components/GuardiaProyecto'
 import Login from './pages/Login'
 
 // Cada sección se descarga al abrirla: la app arranca más rápido.
@@ -41,9 +44,18 @@ const HelpDesk = lazyRecarga(() => import('./pages/HelpDesk'))
 const LeedV5 = lazyRecarga(() => import('./pages/LeedV5'))
 
 function PrivateRoute({ children }) {
-  const { session, loading } = useAuth()
+  const { session, profile, loading } = useAuth()
+  const { pathname } = useLocation()
+  const secciones = useSecciones(profile?.email?.toLowerCase())
   if (loading) return <div className="spinner" />
   if (!session) return <Navigate to="/login" replace />
+  // Sección que la persona no ve: de regreso al Inicio, sin decir que existe
+  const seccion = seccionDeRuta(pathname)
+  if (seccion) {
+    const puede = ve(secciones, seccion)
+    if (puede === null) return <div className="spinner" />
+    if (!puede) return <Navigate to="/" replace />
+  }
   return children
 }
 
@@ -73,9 +85,9 @@ export default function App() {
         <Route path="/login" element={session ? <Navigate to="/" replace /> : <Login />} />
         <Route path="/" element={<PrivateRoute><Inicio /></PrivateRoute>} />
         <Route path="/proyectos" element={<PrivateRoute><Projects /></PrivateRoute>} />
-        <Route path="/projects/:id/setup" element={<PrivateRoute><ProjectSetup /></PrivateRoute>} />
-        <Route path="/projects/:id/estimations/:estId" element={<PrivateRoute><Estimation /></PrivateRoute>} />
-        <Route path="/projects/:id/history" element={<PrivateRoute><History /></PrivateRoute>} />
+        <Route path="/projects/:id/setup" element={<PrivateRoute><GuardiaProyecto><ProjectSetup /></GuardiaProyecto></PrivateRoute>} />
+        <Route path="/projects/:id/estimations/:estId" element={<PrivateRoute><GuardiaProyecto><Estimation /></GuardiaProyecto></PrivateRoute>} />
+        <Route path="/projects/:id/history" element={<PrivateRoute><GuardiaProyecto><History /></GuardiaProyecto></PrivateRoute>} />
         <Route path="/dashboard" element={<PrivateRoute><Dashboard /></PrivateRoute>} />
         <Route path="/directorio" element={<PrivateRoute><Directorio /></PrivateRoute>} />
         <Route path="/checador" element={<PrivateRoute><Checador /></PrivateRoute>} />
@@ -91,10 +103,10 @@ export default function App() {
         <Route path="/finanzas" element={<PrivateRoute><Finanzas /></PrivateRoute>} />
         <Route path="/track" element={<PrivateRoute><Track /></PrivateRoute>} />
         <Route path="/proyecciones" element={<PrivateRoute><Proyecciones /></PrivateRoute>} />
-        <Route path="/projects/:id/proyecciones" element={<PrivateRoute><ProyeccionesProyecto /></PrivateRoute>} />
-        <Route path="/projects/:id/aditivas" element={<PrivateRoute><Aditivas /></PrivateRoute>} />
-        <Route path="/projects/:id/aditivas/new" element={<PrivateRoute><AditivaForm /></PrivateRoute>} />
-        <Route path="/projects/:id/aditivas/:adId/edit" element={<PrivateRoute><AditivaForm /></PrivateRoute>} />
+        <Route path="/projects/:id/proyecciones" element={<PrivateRoute><GuardiaProyecto><ProyeccionesProyecto /></GuardiaProyecto></PrivateRoute>} />
+        <Route path="/projects/:id/aditivas" element={<PrivateRoute><GuardiaProyecto><Aditivas /></GuardiaProyecto></PrivateRoute>} />
+        <Route path="/projects/:id/aditivas/new" element={<PrivateRoute><GuardiaProyecto><AditivaForm /></GuardiaProyecto></PrivateRoute>} />
+        <Route path="/projects/:id/aditivas/:adId/edit" element={<PrivateRoute><GuardiaProyecto><AditivaForm /></GuardiaProyecto></PrivateRoute>} />
         <Route path="/manual" element={<PrivateRoute><Manual /></PrivateRoute>} />
         <Route path="/ayuda" element={<PrivateRoute><HelpDesk /></PrivateRoute>} />
         <Route path="*" element={<Navigate to="/" replace />} />

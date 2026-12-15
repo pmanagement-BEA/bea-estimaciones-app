@@ -4,7 +4,7 @@
 // Se imprime cuando las nueve áreas enviaron su captura o ya cerró el plazo (las que faltan salen como "No enviado a tiempo").
 import { estaCerrado } from '../lib/cierreIndicadores'
 import { useEffect, useMemo, useState } from 'react'
-import { useNavigate, useSearchParams } from 'react-router-dom'
+import { useNavigate, useSearchParams, Navigate } from 'react-router-dom'
 import { useAuth } from '../hooks/useAuth'
 import { useVeDesempeno } from '../hooks/useVeDesempeno'
 import { cargarIndicadores, SECCIONES_IND, pctTxt } from '../lib/indicadores'
@@ -55,7 +55,7 @@ export default function IndicadoresPresentacion() {
   const rep = useMemo(() => { try { return crudo ? armarReporte(crudo) : null } catch (e) { return { error: e.message } } }, [crudo])
 
   if (permiso == null) return <div className="main"><div className="spinner" /></div>
-  if (!permiso) return <div className="main"><div className="empty-state"><h3>Presentación de indicadores</h3><p>Solo la ven coordinadores, área administrativa y Dirección.</p></div></div>
+  if (!permiso) return <Navigate to="/" replace />
   if (error || rep?.error) return <div className="main"><div className="card dsp-error">No se pudo armar: {error || rep.error}</div></div>
   if (!rep) return <div className="main"><div className="spinner" /></div>
 

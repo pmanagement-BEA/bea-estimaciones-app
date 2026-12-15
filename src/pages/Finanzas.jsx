@@ -1,5 +1,6 @@
 // Finanzas (solo Dirección / Finanzas): cuánto cuesta y cuánto genera cada persona, margen por proyecto,
 // egresos y punto de equilibrio. Los costos solo los ve quien tiene public.ve_costos().
+import { Navigate } from 'react-router-dom'
 import PestanasIndicadores from '../components/PestanasIndicadores'
 import { Fragment, useCallback, useEffect, useMemo, useState } from 'react'
 import { cargarDesempeno, calcularDesempeno, AREAS } from '../lib/desempeno'
@@ -69,10 +70,9 @@ export default function Finanzas() {
   }
 
   if (acceso == null) return <div className="main"><div className="spinner" /></div>
-  if (!acceso.ve) return (
-    <div className="main"><div className="empty-state"><h3>Finanzas</h3>
-      <p>{acceso.sinFuncion ? 'Falta correr en Supabase supabase/migration_2026_12_indicadores_datos.sql.' : 'Solo la ve Dirección General y quien tenga permiso de costos en el Directorio.'}</p></div></div>
-  )
+  if (!acceso.ve) return acceso.sinFuncion
+    ? <div className="main"><div className="empty-state"><h3>Finanzas</h3><p>Falta correr en Supabase supabase/migration_2026_12_indicadores_datos.sql.</p></div></div>
+    : <Navigate to="/" replace />
 
   const e = f?.empresa
   return (

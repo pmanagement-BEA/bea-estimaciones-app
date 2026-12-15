@@ -21,6 +21,8 @@ export default function Projects() {
   // Solo lectura (p. ej. Facturación) no está asignado a proyectos: de inicio ve todos
   useEffect(() => { if (profile?.role === 'lectura') setOnlyMine(false) }, [profile?.role])
   const canCreate = !profile || ['lider', 'coordinador'].includes(profile.role)
+  // Colaboradores y líderes (fuera de Dirección / PMO) solo ven los proyectos donde están asignados
+  const soloSuyos = ['colaborador', 'lider'].includes(profile?.role) && profile?.area !== 'Dirección / PMO'
 
   useEffect(() => { fetchProjects() }, [])
   // Última actividad de cada proyecto (bitácora, estimaciones, horas en Track): avisa de los abandonados
@@ -88,7 +90,7 @@ export default function Projects() {
           <div className="page-subtitle">Herramienta de estimación mensual · BEA</div>
         </div>
         <div className="flex" style={{ gap: 8, alignItems: 'center' }}>
-          {(
+          {!soloSuyos && (
             <label style={{ fontSize: 12, display: 'flex', gap: 6, alignItems: 'center' }}>
               <input type="checkbox" checked={onlyMine} onChange={e => setOnlyMine(e.target.checked)} />
               Solo donde estoy asignado
@@ -118,7 +120,7 @@ export default function Projects() {
       ) : (
         <div className="project-grid">
           {projects
-            .filter(p => !onlyMine || mine[p.id] || p.user_id === profile?.id)
+            .filter(p => !(onlyMine || soloSuyos) || mine[p.id] || p.user_id === profile?.id)
             .filter(p => verInactivos || p.status !== 'Inactivo')
             .map(p => {
             const totals = projectTotals(p.disciplines || [], projectRates(p))
