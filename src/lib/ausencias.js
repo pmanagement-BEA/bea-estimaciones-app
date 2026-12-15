@@ -126,19 +126,88 @@ export async function elegirTemporada(t, opcion) {
   if (error) throw error
 }
 
+// ── Jefe directo: quién aprueba ──
+// Las ausencias las aprueba el jefe directo de la persona (directorio.jefe_email). RH (administradores del checador)
+// solo las ve, salvo que la persona no tenga jefe activo: entonces aprueba RH. Misma regla que public.aprueba_ausencias_de.
+
+/** Directorio con jefe: [{ email, nombre, area, puesto, activo, jefe_email }]. Si la migración de jefes no está, jefe_email = null. */
+export async function cargarGente() {
+  const con = await supabase.from('directorio').select('email, nombre, area, puesto, activo, jefe_email')
+  if (!con.error) return con.data || []
+  const sin = await supabase.from('directorio').select('email, nombre, area, puesto, activo')
+  return (sin.data || []).map(g => ({ ...g, jefe_email: null }))
+}
+
+/** Hay jefes cargados (la migración ya está y alguien tiene jefe). Si no, aprueba RH como antes. */
+export const hayJefes = gente => gente.some(g => g.jefe_email)
+
+/** Jefe activo de una persona, o null. */
+export function jefeDe(email, gente) {
+  const p = gente.find(g => g.email === email)
+  const j = p?.jefe_email && gente.find(g => g.email === p.jefe_email && g.activo !== false)
+  return j || null
+}
+
+/** ¿Me toca aprobar las ausencias de esta persona? */
+export function apruebo(yo, email, gente, admin) {
+  if (email === yo) return false
+  if (!hayJefes(gente)) return admin
+  const j = jefeDe(email, gente)
+  return j ? j.email === yo : admin
+}
+
+/** ¿Soy jefe directo de alguien activo? */
+export const tengoEquipo = (yo, gente) => gente.some(g => g.jefe_email === yo && g.activo !== false)
+
+// ── Comprobantes (bucket privado ausencias-docs: <email>/<archivo>) ──
+const BUCKET_DOCS = 'ausencias-docs'
+const TIPOS_DOC = ['application/pdf', 'image/jpeg', 'image/png', 'image/heic', 'image/heif', 'image/webp']
+export const MAX_DOC_MB = 10
+
+/** Revisa el archivo antes de subirlo: PDF o foto, hasta 10 MB. Regresa el texto del problema o ''. */
+export function problemaDocumento(archivo) {
+  if (!archivo) return 'Sube el comprobante'
+  if (archivo.size > MAX_DOC_MB * 1024 * 1024) return `El archivo pesa más de ${MAX_DOC_MB} MB`
+  if (archivo.type && !TIPOS_DOC.includes(archivo.type)) return 'Sube un PDF o una foto (JPG, PNG o HEIC)'
+  return ''
+}
+
+/** Sube el comprobante a la carpeta de la persona y regresa su ruta. */
+export async function subirComprobante(email, archivo) {
+  const p = problemaDocumento(archivo)
+  if (p) throw new Error(p)
+  const limpio = archivo.name.normalize('NFD').replace(/[̀-ͯ]/g, '').replace(/[^\w.-]+/g, '_').slice(-80)
+  const ruta = `${email}/${Date.now()}-${limpio}`
+  const { error } = await supabase.storage.from(BUCKET_DOCS).upload(ruta, archivo, { contentType: archivo.type || undefined })
+  if (error) throw new Error('No se pudo subir el comprobante: ' + error.message)
+  return ruta
+}
+
+/** Liga temporal (10 min) para ver un comprobante. */
+export async function ligaComprobante(ruta) {
+  const { data, error } = await supabase.storage.from(BUCKET_DOCS).createSignedUrl(ruta, 600)
+  if (error) throw new Error('No se pudo abrir el comprobante: ' + error.message)
+  return data.signedUrl
+}
+
 /**
- * Avisos para la campana de arriba: temporadas por elegir (todos) y solicitudes por aprobar (administradores del checador).
+ * Avisos para la campana de arriba: temporadas por elegir (todos), solicitudes que me toca aprobar (jefe directo, o RH si
+ * la persona no tiene jefe) y, para RH, las que están en curso con sus jefes (solo para que esté al tanto).
  */
 export async function cargarAvisos(email) {
-  const [cal, mot, aus, adm] = await Promise.all([
+  const [cal, mot, aus, adm, gente] = await Promise.all([
     supabase.from('calendario_bea').select('fecha, nombre, tipo').in('tipo', ['winter', 'summer']).gte('fecha', diaIso()),
     supabase.from('ausencia_motivos').select('id, nombre'),
     supabase.from('ausencias').select('id, email, motivo_id, inicio, fin, estado').in('estado', ['pendiente', 'aprobada']).gte('fin', diaIso()),
     supabase.rpc('es_admin_checador'),
+    cargarGente(),
   ])
+  const admin = !!adm.data
   const todas = aus.data || []
   const mias = todas.filter(a => a.email === email)
   const porElegir = temporadasDe(cal.data || [], mias, mot.data || []).filter(t => !t.elegida)
-  const porAprobar = adm.data ? todas.filter(a => a.estado === 'pendiente' && a.email !== email).length : 0
-  return { porElegir, porAprobar, admin: !!adm.data }
+  const pendientes = todas.filter(a => a.estado === 'pendiente' && a.email !== email)
+  const porAprobar = pendientes.filter(a => apruebo(email, a.email, gente, admin)).length
+  const conJefes = admin && hayJefes(gente) ? pendientes.filter(a => !apruebo(email, a.email, gente, admin)).length : 0
+  return { porElegir, porAprobar, conJefes, admin, jefe: tengoEquipo(email, gente) }
 }

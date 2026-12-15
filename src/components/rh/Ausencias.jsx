@@ -2,7 +2,7 @@ import { useEffect, useMemo, useState } from 'react'
 import { supabase } from '../../lib/supabase'
 import { toast } from '../Toast'
 import { diaIso, textoDia, diasBea, TEMPORADAS } from '../../lib/checador'
-import { ESTADOS, textoEstado, diasLaborables, textoDias, saldo, cargarAusencias, temporadasDe, elegirTemporada } from '../../lib/ausencias'
+import { ESTADOS, textoEstado, diasLaborables, textoDias, saldo, cargarAusencias, temporadasDe, elegirTemporada, problemaDocumento, subirComprobante, ligaComprobante, hayJefes, jefeDe, MAX_DOC_MB } from '../../lib/ausencias'
 import { Anillo, CalendarioAnual } from './Calendarios'
 
 const fechaCorta = f => `${textoDia(f)} ${f.slice(0, 4)}`
@@ -26,23 +26,35 @@ export function TarjetaSaldo({ motivo, s }) {
 /**
  * Formulario de solicitud. Para un administrador con `personas`, puede registrarla a nombre de otra persona (queda aprobada).
  */
-export function FormAusencia({ motivos, email, personas = null, asignaciones = [], ausencias = [], onListo, onCancelar }) {
+export function FormAusencia({ motivos, email, personas = null, asignaciones = [], ausencias = [], gente = [], onListo, onCancelar }) {
   const activos = motivos.filter(m => m.activo)
   const [f, setF] = useState({ motivo: activos[0]?.id || '', inicio: '', fin: '', obs: '', email: email || '' })
+  const [archivo, setArchivo] = useState(null)
   const [guardando, setGuardando] = useState(false)
   const m = activos.find(x => x.id === +f.motivo)
   const n = diasLaborables(f.inicio, f.fin || f.inicio)
   const propias = { a: asignaciones.filter(x => x.email === f.email), b: ausencias.filter(x => x.email === f.email) }
   const s = m?.con_saldo ? saldo(m.id, propias.a, propias.b) : null
+  const pideDoc = !!m?.requiere_documento
+  const problemaDoc = pideDoc ? problemaDocumento(archivo) : ''
+  const jefe = hayJefes(gente) ? jefeDe(f.email, gente) : null
+  const aRegistrar = personas && f.email && f.email !== email
 
   async function guardar() {
     if (!f.motivo || !f.inicio) { toast('Elige el motivo y la fecha de inicio', true); return }
     if (personas && !f.email) { toast('Elige la persona', true); return }
+    if (problemaDoc) { toast(problemaDoc, true); return }
     setGuardando(true)
-    const { error } = await supabase.rpc('solicitar_ausencia', { p_motivo: +f.motivo, p_inicio: f.inicio, p_fin: f.fin || f.inicio, p_observaciones: f.obs, p_email: personas ? f.email : null })
+    try {
+      const doc = pideDoc && archivo ? await subirComprobante(f.email, archivo) : null
+      const args = { p_motivo: +f.motivo, p_inicio: f.inicio, p_fin: f.fin || f.inicio, p_observaciones: f.obs, p_email: personas ? f.email : null }
+      if (doc) args.p_documento = doc
+      const { error } = await supabase.rpc('solicitar_ausencia', args)
+      if (error) throw error
+    } catch (e) { setGuardando(false); toast(e.message, true); return }
     setGuardando(false)
-    if (error) { toast(error.message, true); return }
-    toast(personas && f.email !== email ? 'Ausencia registrada (aprobada) ✓' : 'Solicitud enviada ✓ Queda pendiente de aprobación')
+    toast(aRegistrar ? 'Ausencia registrada (aprobada) ✓' : `Solicitud enviada ✓ ${jefe ? `Le llegó a ${jefe.nombre} para aprobarla` : 'Queda pendiente de aprobación'}`)
+    window.dispatchEvent(new Event('bea:avisos'))
     onListo?.()
   }
 
@@ -82,16 +94,41 @@ export function FormAusencia({ motivos, email, personas = null, asignaciones = [
               })()}
             </div>
           )}
+          {pideDoc && (
+            <label className="campo comprobante-rh">Comprobante (obligatorio)
+              <input type="file" accept="application/pdf,image/*" onChange={e => setArchivo(e.target.files?.[0] || null)} />
+              <span className="ayuda">Sube {m.documento_tipo ? <b>{m.documento_tipo}</b> : 'el documento'} en PDF o foto (hasta {MAX_DOC_MB} MB). Quien aprueba lo revisa antes de autorizar.</span>
+              {archivo && problemaDoc && <span className="ayuda error">{problemaDoc}</span>}
+              {/incapacidad|enfermedad/i.test(m.nombre) && <span className="ayuda">La incapacidad del IMSS es la que respalda el pago del día; una receta o constancia justifica la falta.</span>}
+            </label>
+          )}
           <label className="campo">Observaciones (opcional)
             <textarea rows={3} maxLength={300} value={f.obs} placeholder="Ej. Días negociados en la contratación" onChange={e => setF(x => ({ ...x, obs: e.target.value }))} />
             <span className="contador">{f.obs.length}/300</span>
           </label>
+          {!aRegistrar && hayJefes(gente) && <div className="aprueba-rh">{jefe ? <>La aprueba tu jefe directo: <b>{jefe.nombre}</b>. RH queda enterado.</> : <>No tienes jefe directo asignado: la aprueba RH.</>}</div>}
         </div>
         <footer>
           <button className="btn btn-outline btn-sm" onClick={onCancelar} disabled={guardando}>Cancelar</button>
-          <button className="btn btn-primary btn-sm" onClick={guardar} disabled={guardando || !f.inicio || n === 0}>{guardando ? 'Guardando…' : personas ? 'Registrar' : 'Enviar solicitud'}</button>
+          <button className="btn btn-primary btn-sm" onClick={guardar} disabled={guardando || !f.inicio || n === 0 || !!problemaDoc}>{guardando ? 'Guardando…' : personas ? 'Registrar' : 'Enviar solicitud'}</button>
         </footer>
       </div>
+    </div>
+  )
+}
+
+/** Botón para abrir el comprobante de una ausencia (liga temporal). */
+export function BotonComprobante({ ruta, revisado = null }) {
+  const [abriendo, setAbriendo] = useState(false)
+  async function abrir() {
+    setAbriendo(true)
+    try { window.open(await ligaComprobante(ruta), '_blank', 'noopener') } catch (e) { toast(e.message, true) }
+    setAbriendo(false)
+  }
+  return (
+    <div className="comprobante-linea">
+      <button type="button" className="link-chk" onClick={abrir} disabled={abriendo}>📎 {abriendo ? 'Abriendo…' : 'Ver comprobante'}</button>
+      {revisado && <span className="sub"> · revisado por {revisado}</span>}
     </div>
   )
 }
@@ -108,6 +145,7 @@ export function ListaSolicitudes({ lista, motivosPorId, nombres = {}, mostrarPer
             <div className="linea"><ChipMotivo m={motivosPorId[a.motivo_id]} /><span className="dias">{textoDias(a.dias)}</span>{+a.dias_sin_goce > 0 && <span className="chip-sin-goce">{textoDias(a.dias_sin_goce)} sin goce de sueldo</span>}</div>
             <div className="fechas"><Periodo a={a} /></div>
             {a.observaciones && <div className="obs">“{a.observaciones}”</div>}
+            {a.documento && <BotonComprobante ruta={a.documento} revisado={a.documento_revisado_por ? (nombres[a.documento_revisado_por] || a.documento_revisado_por) : null} />}
             {a.resuelto_por && a.estado !== 'pendiente' && (
               <div className="resolucion">{textoEstado(a)} por {nombres[a.resuelto_por] || a.resuelto_por}{a.comentario ? `: ${a.comentario}` : ''}</div>
             )}
@@ -174,7 +212,7 @@ export function ElegirTemporadas({ temporadas, alElegir }) {
 }
 
 /** Vista de la persona: saldos, solicitar y sus solicitudes. */
-export default function MisAusencias({ email, motivos, nombres }) {
+export default function MisAusencias({ email, motivos, nombres, gente = [] }) {
   const [datos, setDatos] = useState(null)
   const [nueva, setNueva] = useState(false)
   const [filtro, setFiltro] = useState('vigentes')
@@ -243,7 +281,7 @@ export default function MisAusencias({ email, motivos, nombres }) {
       <ListaSolicitudes lista={lista} motivosPorId={motivosPorId} nombres={nombres}
         puedeCancelar={a => a.estado === 'pendiente' || (a.estado === 'aprobada' && a.inicio > hoy)} alCancelar={cancelar} />
 
-      {nueva && <FormAusencia motivos={motivos} email={email} asignaciones={datos.asignaciones} ausencias={datos.ausencias} onCancelar={() => setNueva(false)} onListo={() => { setNueva(false); cargar() }} />}
+      {nueva && <FormAusencia motivos={motivos} email={email} gente={gente} asignaciones={datos.asignaciones} ausencias={datos.ausencias} onCancelar={() => setNueva(false)} onListo={() => { setNueva(false); cargar() }} />}
     </>
   )
 }

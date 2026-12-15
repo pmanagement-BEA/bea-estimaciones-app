@@ -27,6 +27,8 @@ export default function Directorio() {
   // Se quedan todas visibles hasta que el coordinador da "Listo" o sale de la pantalla.
   const [claves, setClaves] = useState({})
   const [masivo, setMasivo] = useState(null) // { hechos, total, resultados }
+  const [rh, setRh] = useState(false)
+  useEffect(() => { supabase.rpc('es_admin_checador').then(({ data }) => setRh(!!data)) }, [])
 
   useEffect(() => { load() }, [profile?.role])
 
@@ -85,6 +87,15 @@ export default function Directorio() {
     return true
   }
 
+  // Jefe directo: lo asignan coordinadores y RH (por función, porque RH no edita el resto del Directorio)
+  async function asignarJefe(email, jefe) {
+    const antes = rows
+    setRows(prev => prev.map(r => r.email === email ? { ...r, jefe_email: jefe || null } : r))
+    const { error } = await supabase.rpc('asignar_jefe', { p_email: email, p_jefe: jefe || null })
+    if (error) { setRows(antes); toast('No se pudo asignar el jefe: ' + error.message, true); return }
+    toast('Jefe directo guardado ✓')
+  }
+
   async function updateField(email, field, value) {
     const row = rows.find(r => r.email === email)
     if (!row) return
@@ -125,6 +136,7 @@ export default function Directorio() {
     )
   }
 
+  const conJefe = rows.some(r => 'jefe_email' in r)
   const q = filter.trim().toLowerCase()
   const visible = rows.filter(r =>
     (areaFilter === 'Todas' || (r.area || 'Sin área') === areaFilter) &&
@@ -251,12 +263,12 @@ export default function Directorio() {
           <table>
             <thead>
               <tr>
-                <th>Nombre</th><th>Correo</th><th>Área</th><th>Puesto</th><th>Permisos</th><th className="center">Activo</th>{isCoord && <th>Cuenta</th>}
+                <th>Nombre</th><th>Correo</th><th>Área</th><th>Puesto</th>{conJefe && <th title="Aprueba sus vacaciones y permisos">Jefe directo</th>}<th>Permisos</th><th className="center">Activo</th>{isCoord && <th>Cuenta</th>}
               </tr>
             </thead>
             <tbody>
               {visible.length === 0 ? (
-                 <tr><td colSpan={isCoord ? 7 : 6} style={{ textAlign: 'center', color: 'var(--text-muted)', padding: 14 }}>
+                 <tr><td colSpan={(isCoord ? 7 : 6) + (conJefe ? 1 : 0)} style={{ textAlign: 'center', color: 'var(--text-muted)', padding: 14 }}>
                   {rows.length === 0 ? 'El directorio está vacío.' : 'Sin resultados'}
                 </td></tr>
               ) : visible.map(r => (
@@ -276,6 +288,12 @@ export default function Directorio() {
                     ? <input value={r.puesto || ''} onChange={e => setRows(prev => prev.map(x => x.email === r.email ? { ...x, puesto: e.target.value } : x))}
                         onBlur={e => updateField(r.email, 'puesto', e.target.value)} />
                     : r.puesto}</td>
+                  {conJefe && <td>{isCoord || rh
+                    ? <select value={r.jefe_email || ''} onChange={e => asignarJefe(r.email, e.target.value)} aria-label={`Jefe directo de ${r.nombre}`}>
+                        <option value="">— Sin jefe (aprueba RH) —</option>
+                        {rows.filter(j => j.activo && j.email !== r.email).map(j => <option key={j.email} value={j.email}>{j.nombre}</option>)}
+                      </select>
+                    : (rows.find(j => j.email === r.jefe_email)?.nombre || '—')}</td>}
                   <td>{isCoord
                     ? <select value={r.rol_app} onChange={e => updateField(r.email, 'rol_app', e.target.value)}>
                         {ROLES_APP.map(([v]) => <option key={v} value={v}>{v}</option>)}

@@ -642,6 +642,15 @@ input[type="checkbox"]{width:16px;height:16px;cursor:pointer;accent-color:var(--
 .por-aprobar .acciones{display:flex;gap:6px}
 .por-aprobar .rechazo{display:flex;flex-direction:column;gap:6px;min-width:260px;flex:1;max-width:420px}
 .por-aprobar .rechazo textarea{font:inherit;font-size:13px;padding:8px;border:1px solid var(--border);border-radius:8px}
+/* Jefe directo y comprobantes de ausencias */
+.por-aprobar .acciones{align-items:center;flex-wrap:wrap}
+.revisado-doc{display:inline-flex;align-items:center;gap:6px;font-size:12.5px;color:var(--text-soft);margin-right:6px}
+.aviso-doc{font-size:12px;color:var(--danger);background:var(--danger-soft);border-radius:6px;padding:6px 8px;margin-top:6px;max-width:520px}
+.comprobante-linea{font-size:12.5px;margin-top:4px}
+.comprobante-rh input[type=file]{font:inherit;font-size:13px;padding:6px 0}
+.modal-rh .ayuda.error{color:var(--danger)}
+.aprueba-rh{font-size:12.5px;color:var(--text-soft);background:var(--surface-2);border:1px solid var(--border);border-radius:8px;padding:8px 10px}
+.lista-motivos .doc-tipo{flex:1;min-width:220px;font:inherit;font-size:12.5px;padding:4px 8px;border:1px solid var(--border);border-radius:6px;background:var(--card);color:var(--text)}
 .btn.rojo{background:#DC2626;color:#fff;border-color:#DC2626}
 .fuera-hoy{font-size:13px;color:var(--text-soft);margin-bottom:12px;display:flex;flex-wrap:wrap;gap:6px;align-items:center}
 .ausentes-hoy{width:100%;margin-top:6px;font-size:12px;color:var(--text-muted);display:flex;flex-wrap:wrap;gap:5px;align-items:center}
