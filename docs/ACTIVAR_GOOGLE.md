@@ -20,8 +20,8 @@ La app ya trae el botón **Entrar con Google (correo BEA)**. Aparece solo cuando
 
 1. **Authentication → Sign In / Providers → Google**: actívalo y pega el ID y el secreto del paso anterior. Guarda.
 2. **Authentication → URL Configuration**
-   - **Site URL:** `https://pmanagement-bea.github.io/bea-estimaciones-app/`
-   - **Redirect URLs:** agrega `https://pmanagement-bea.github.io/bea-estimaciones-app/`
+   - **Site URL:** `https://app.bioconstruccion.com.mx/`
+   - **Redirect URLs:** agrega `https://app.bioconstruccion.com.mx/`
 
    Este paso también arregla los enlaces de los correos de Supabase, que hoy apuntan a `localhost:3000`.
 

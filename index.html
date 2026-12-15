@@ -10,7 +10,7 @@
         var redirect = sessionStorage.getItem('spa-redirect');
         if (redirect) {
           sessionStorage.removeItem('spa-redirect');
-          window.history.replaceState(null, '', '/bea-estimaciones-app' + redirect);
+          window.history.replaceState(null, '', redirect);
         }
       })();
     </script>

@@ -9,7 +9,7 @@ export default function BarraLateral() {
   const { pathname } = useLocation()
   const navigate = useNavigate()
   const { profile } = useAuth()
-  const ruta = pathname.replace(/^\/bea-estimaciones-app/, '') || '/'
+  const ruta = pathname || '/'
   const veDesempeno = useVeDesempeno(profile?.email)
   const [plegada, setPlegada] = useState(() => { try { return localStorage.getItem('bea_barra_plegada') === '1' } catch { return false } })
   useEffect(() => { try { localStorage.setItem('bea_barra_plegada', plegada ? '1' : '0') } catch { /* sin almacenamiento */ } }, [plegada])
