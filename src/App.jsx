@@ -7,6 +7,7 @@ import { useAuth } from './hooks/useAuth'
 import TopBar from './components/TopBar'
 import BarraLateral from './components/BarraLateral'
 import Toast from './components/Toast'
+import ChecadaObligatoria from './components/ChecadaObligatoria'
 import Login from './pages/Login'
 
 // Cada sección se descarga al abrirla: la app arranca más rápido.
@@ -62,6 +63,7 @@ export default function App() {
       {session && <TopBar profile={profile} onSignOut={signOut} />}
       <Toast />
       <VersionNueva />
+      {session && profile?.email && <ChecadaObligatoria email={profile.email.toLowerCase()} onSalir={signOut} />}
       <div className="app-cuerpo">
       {session && <BarraLateral />}
       <div className="app-contenido">
