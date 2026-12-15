@@ -57,3 +57,38 @@ export function calcularPeriodo(d, ahora = Date.now()) {
 }
 
 export { minDelDia }
+
+// ── Estado de cada día y cumplimiento (perfil por persona e indicador de RH) ──
+// Cumple: llegó a tiempo (hasta 08:10) y completó su jornada (salió a las 17:15 o después, o juntó sus 8 h).
+// Los días con ausencia aprobada cuentan como justificados y no entran al cálculo.
+export const ESTADOS_DIA = {
+  cumple: { texto: 'Cumple', clase: 'ok' },
+  retardo: { texto: 'Retardo', clase: 'medio' },
+  temprana: { texto: 'Salió antes', clase: 'medio' },
+  ambos: { texto: 'Retardo y salió antes', clase: 'mal' },
+  falta: { texto: 'Falta', clase: 'mal' },
+  sinsalida: { texto: 'Sin salida', clase: 'medio' },
+  justificada: { texto: 'Justificada', clase: 'just' },
+  hoy: { texto: 'Hoy', clase: 'hoy' },
+  libre: { texto: 'No laborable', clase: 'libre' },
+}
+
+/** Estado de un día (de resumenDia). */
+export function estadoDia(d, hoy = diaIso()) {
+  if (d.ausencia) return 'justificada'
+  if (!d.esperadas) return 'libre'
+  if (d.fecha === hoy) return d.entrada && minDelDia(d.entrada) > LIMITE_ENTRADA ? 'retardo' : 'hoy'
+  if (!d.entrada) return 'falta'
+  if (d.sinSalida) return 'sinsalida'
+  const tarde = minDelDia(d.entrada) > LIMITE_ENTRADA
+  const salidaTemprana = d.salida && d.salida !== 'ahora' && minDelDia(d.salida) < HORA_SALIDA && d.ms < d.esperadas
+  return tarde && salidaTemprana ? 'ambos' : tarde ? 'retardo' : salidaTemprana ? 'temprana' : 'cumple'
+}
+
+/** Cumplimiento de un periodo: días hábiles ya terminados (sin justificados), cuántos cumplió y el porcentaje. */
+export function cumplimiento(dias, hoy = diaIso()) {
+  const cuenta = dias.filter(d => d.fecha < hoy && d.esperadas > 0 && !d.ausencia)
+  const conteo = { cumple: 0, retardo: 0, temprana: 0, ambos: 0, falta: 0, sinsalida: 0 }
+  for (const d of cuenta) conteo[estadoDia(d, hoy)]++
+  return { habiles: cuenta.length, ...conteo, pct: cuenta.length ? conteo.cumple / cuenta.length : null }
+}

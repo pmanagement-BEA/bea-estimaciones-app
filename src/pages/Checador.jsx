@@ -13,6 +13,8 @@ import {
   cargarConsentimiento, guardarConsentimiento, checarAhora, csvRegistro, csvJornada, descargarTexto,
 } from '../lib/checador'
 import AvisoChecador from '../components/AvisoChecador'
+import PerfilChecador from '../components/PerfilChecador'
+import { estadoDia, ESTADOS_DIA } from '../lib/reporteChecador'
 import MisAusencias from '../components/rh/Ausencias'
 import AdminAusencias from '../components/rh/AdminAusencias'
 import Aprobaciones from '../components/rh/Aprobaciones'
@@ -105,7 +107,7 @@ function Resumen({ titulo, r }) {
 }
 
 // ── Mi checador ──
-function MiChecador({ email, nombre, nombrePorEmail }) {
+function MiChecador({ email, nombre, nombrePorEmail, irA }) {
   const ahora = useAhora(1000)
   const hoy = diaIso()
   const [mes, setMes] = useState(mesIso(new Date()))
@@ -161,6 +163,25 @@ function MiChecador({ email, nombre, nombrePorEmail }) {
   const dias = rMes.dias
   const iAbierto = dias.findIndex(d => d.fecha === abierto)
 
+  // Mensaje en lenguaje simple para hoy
+  const faltaMs = Math.max(0, HORARIO.horas * H - hoyDia.ms)
+  const finHoy = dentro && faltaMs > 0 ? new Date(ahora + faltaMs) : null
+  const mensaje = hoyDia.esperadas === 0
+    ? (hoyDia.ausencia ? `Hoy tienes ${motivoAusencia(hoyDia.ausencia.motivo_id)?.nombre?.toLowerCase() || 'ausencia'} aprobada. ¡Que te vaya bien!` : 'Hoy no es día laborable.')
+    : dentro
+      ? (faltaMs > 0 ? `Llevas ${textoHoras(hoyDia.ms)}. Te faltan ${textoHoras(faltaMs)}: completas tus ${HORARIO.horas} h a las ${hora(finHoy)}.` : `Ya completaste tus ${HORARIO.horas} h de hoy (${textoHoras(hoyDia.ms)}).`)
+      : hoyDia.franjas.length
+        ? (faltaMs > 0 ? `Estás fuera. Llevas ${textoHoras(hoyDia.ms)}; te faltan ${textoHoras(faltaMs)} para tus ${HORARIO.horas} h.` : `Listo por hoy: ${textoHoras(hoyDia.ms)}.`)
+        : `Tu horario empieza a las ${HORARIO.inicio}. Checa tu entrada cuando llegues.`
+  // Semana actual (lunes a viernes) y pendientes por corregir
+  const semana = diasEntre(lunesDe(hoy), sumarDias(lunesDe(hoy), 4)).map(f => {
+    if (f > hoy) return { fecha: f, futuro: true }
+    const d = resumenDia(f, ch.filter(c => c.fecha === f), ed, ahora, au)
+    return { ...d, estado: estadoDia(d, hoy) }
+  })
+  const pendientesCorr = (datos?.correcciones || []).filter(c => c.estado === 'pendiente')
+  const sinSalidaDia = dias.find(d => d.sinSalida > 0 && !pendientesCorr.some(c => c.fecha === d.fecha))
+
   return (
     <>
       <section className={`hoy-chk ${dentro ? 'dentro' : ''}`}>
@@ -189,6 +210,27 @@ function MiChecador({ email, nombre, nombrePorEmail }) {
           </button>
         </div>
       </section>
+
+      <div className="mensaje-hoy" aria-live="polite">{mensaje}</div>
+      {sinSalidaDia && <div className="aviso-chk accion">⚠ El {textoDia(sinSalidaDia.fecha).toLowerCase()} no checaste tu salida. <button className="link" onClick={() => setAbierto(sinSalidaDia.fecha)}>Pedir corrección</button></div>}
+      {pendientesCorr.length > 0 && <div className="aviso-chk info">⏳ Tienes {pendientesCorr.length} {pendientesCorr.length === 1 ? 'corrección' : 'correcciones'} esperando a tu jefe.</div>}
+
+      <div className="semana-chk">
+        {semana.map(d => d.futuro ? (
+          <div key={d.fecha} className="dia-sem futuro"><span className="nom">{textoDia(d.fecha).split(' ')[0]}</span><span className="num">{+d.fecha.slice(8)}</span></div>
+        ) : (
+          <button key={d.fecha} className={`dia-sem ${ESTADOS_DIA[d.estado].clase} ${d.fecha === hoy ? 'es-hoy' : ''}`} onClick={() => setAbierto(d.fecha)}>
+            <span className="nom">{textoDia(d.fecha).split(' ')[0]}</span><span className="num">{+d.fecha.slice(8)}</span>
+            <span className="hrs">{d.ms ? textoHoras(d.ms) : d.ausencia ? motivoAusencia(d.ausencia.motivo_id)?.nombre : '—'}</span>
+            <span className="est">{ESTADOS_DIA[d.estado].texto}</span>
+          </button>
+        ))}
+      </div>
+
+      <div className="atajos-chk">
+        <button className="btn btn-outline btn-sm" onClick={() => irA('ausencias')}>🏖 Pedir vacaciones o permiso</button>
+        <button className="btn btn-outline btn-sm" onClick={() => irA('perfil')}>📅 Ver mi mes completo</button>
+      </div>
 
       <div className="resumenes-chk">
         <Resumen titulo="Esta semana" r={rSemana} />
@@ -463,6 +505,7 @@ export default function Checador() {
   const listo = email && calendario && motivos
   const pestanas = [
     ['mio', 'Hoy'],
+    ['perfil', esJefe || admin || veDiario ? 'Perfiles' : 'Mi perfil'],
     ['ausencias', 'Vacaciones y permisos'],
     ['anuncios', <>Anuncios{sinVer > 0 && <b className="badge-nuevo">{sinVer}</b>}</>],
     ...(veDiario ? [['reporte', 'Reporte']] : []),
@@ -472,7 +515,8 @@ export default function Checador() {
 
   let contenido = null
   if (listo) {
-    if (tab === 'ausencias') contenido = <MisAusencias email={email} motivos={motivos} nombres={nombres} gente={gente} />
+    if (tab === 'perfil') contenido = <PerfilChecador yo={email} gente={gente} admin={admin} veTodos={veDiario} />
+    else if (tab === 'ausencias') contenido = <MisAusencias email={email} motivos={motivos} nombres={nombres} gente={gente} />
     else if (tab === 'equipo' && esJefe && !admin) contenido = <Aprobaciones yo={email} motivos={motivos} nombres={nombres} gente={gente} admin={false} />
     else if (tab === 'reporte' && veDiario) contenido = <ReporteChecador />
     else if (tab === 'anuncios') contenido = <Anuncios email={email} admin={admin} nombres={nombres} personas={personas} alCambiarVistos={contarSinVer} />
@@ -488,7 +532,7 @@ export default function Checador() {
         {sub === 'calendario' && <CalendarioBea dias={calendario} alCambiar={cargarCalendario} />}
       </>
     )
-    else contenido = <MiChecador email={email} nombre={profile?.nombre || email} nombrePorEmail={nombres} />
+    else contenido = <MiChecador email={email} nombre={profile?.nombre || email} nombrePorEmail={nombres} irA={setTab} />
   }
 
   return (
