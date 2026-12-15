@@ -25,6 +25,12 @@ export const CAMPOS = {
   pendientes: { texto: 'Días por aprobar', claves: ['pendientes', 'pendientes de aprobar', 'por aprobar', 'solicitados pendientes', 'pending'] },
   disponibles: { texto: 'Días disponibles / saldo', claves: ['disponibles', 'disponible', 'saldo', 'restantes', 'available', 'balance', 'remaining'] },
   ingreso: { texto: 'Fecha de ingreso', claves: ['fecha de ingreso', 'fecha ingreso', 'fecha de alta', 'fecha alta', 'alta', 'antiguedad', 'fecha de contratacion', 'hire date', 'start of employment', 'ingreso'] },
+  // Fichajes (historial de checadas)
+  entrada: { texto: 'Hora de entrada', claves: ['hora de entrada', 'hora entrada', 'entrada', 'check in', 'clock in', 'inicio jornada', 'primer fichaje'] },
+  salida: { texto: 'Hora de salida', claves: ['hora de salida', 'hora salida', 'salida', 'check out', 'clock out', 'fin jornada', 'ultimo fichaje'] },
+  fecha: { texto: 'Fecha del día', claves: ['fecha del fichaje', 'fecha fichaje', 'fecha', 'dia', 'jornada', 'date', 'day'] },
+  hora: { texto: 'Hora del fichaje', claves: ['hora del fichaje', 'hora fichaje', 'hora', 'time'] },
+  sentido: { texto: 'Entrada o salida (si viene un renglón por fichaje)', claves: ['tipo de fichaje', 'tipo fichaje', 'sentido', 'direccion', 'direction', 'in out', 'entrada salida'] },
 }
 
 // ── Lectura del archivo ─────────────────────────────────────
@@ -116,7 +122,7 @@ export function filaEncabezados(filas) {
 export function adivinarColumnas(encabezados) {
   const usadas = new Set(), out = {}
   // Primero los campos más específicos (fechas y saldos) para que "fecha inicio" no se lo lleve "inicio" de otro lado
-  const orden = ['email', 'ingreso', 'inicio', 'fin', 'disponibles', 'disfrutados', 'pendientes', 'asignados', 'apellidos', 'nombre', 'motivo', 'estado', 'observaciones', 'dias']
+  const orden = ['email', 'ingreso', 'inicio', 'fin', 'sentido', 'entrada', 'salida', 'fecha', 'hora', 'disponibles', 'disfrutados', 'pendientes', 'asignados', 'apellidos', 'nombre', 'motivo', 'estado', 'observaciones', 'dias']
   for (const campo of orden) {
     let mejor = -1, mejorP = 0
     for (const clave of CAMPOS[campo].claves) {
@@ -134,6 +140,7 @@ export function adivinarColumnas(encabezados) {
 
 /** 'saldos' si trae disponibles/asignados, 'solicitudes' si trae fechas de inicio y fin, o null. */
 export function tipoDeArchivo(cols) {
+  if (cols.fecha != null && (cols.entrada != null || cols.hora != null)) return 'checadas'
   if (cols.inicio != null && cols.fin != null) return 'solicitudes'
   if (cols.disponibles != null || cols.asignados != null) return 'saldos'
   if (cols.ingreso != null) return 'ingresos'
@@ -243,4 +250,60 @@ export function disponiblesDe(r) {
   if (r.disponibles != null) return r.disponibles
   if (r.asignados != null) return r.asignados - (r.disfrutados || 0) - (r.pendientes || 0)
   return null
+}
+
+// ── Fichajes (historial de checadas de Woffu) ───────────────
+
+/** 'HH:MM' de una hora de Excel (fracción del día o Date) o texto "8:05", "08:05:30", "2026-11-03 08:05", "8:05 a. m.". */
+export function aHora(v) {
+  if (v == null || v === '') return null
+  const hm = (h, m) => (h >= 0 && h < 24 && m >= 0 && m < 60 ? `${String(h).padStart(2, '0')}:${String(m).padStart(2, '0')}` : null)
+  if (v instanceof Date && !isNaN(v)) return hm(v.getUTCHours(), v.getUTCMinutes())
+  if (typeof v === 'number') { const f = v % 1; const min = Math.round(f * 1440); return hm(Math.floor(min / 60) % 24, min % 60) }
+  const t = String(v).toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/\./g, '')
+  const m = t.match(/(\d{1,2}):(\d{2})(?::\d{2})?\s*(a ?m|p ?m)?/)
+  if (!m) return null
+  let h = +m[1]
+  if (m[3]?.startsWith('p') && h < 12) h += 12
+  if (m[3]?.startsWith('a') && h === 12) h = 0
+  return hm(h, +m[2])
+}
+
+/** ¿El renglón es salida? (para exports con un renglón por fichaje) */
+export const esSalida = v => /salida|out|exit|fin/.test(normal(v))
+
+/**
+ * Franjas de checadas a partir de los renglones: [{ i, nombre, email, persona, fecha, entrada, salida, problemas }].
+ * Sirve para los dos formatos: un renglón por día (entrada y salida en columnas) o un renglón por fichaje
+ * (hora + entrada/salida, o solo hora: se emparejan en orden).
+ */
+export function interpretarChecadas(filas, cols, personas) {
+  const v = (f, c) => (cols[c] != null ? f[cols[c]] : '')
+  const base = filas.map((f, i) => {
+    const nombre = [v(f, 'nombre'), v(f, 'apellidos')].map(x => String(x ?? '').trim()).filter(Boolean).join(' ')
+    const email = String(v(f, 'email') ?? '').trim().toLowerCase()
+    const fechaCel = v(f, 'fecha')
+    return { i, nombre, email, persona: emparejarPersona({ email, nombre }, personas), fecha: aFecha(fechaCel),
+      entrada: aHora(v(f, 'entrada')), salida: aHora(v(f, 'salida')), hora: aHora(v(f, 'hora') || fechaCel), sentido: String(v(f, 'sentido') ?? '') }
+  }).filter(r => r.nombre || r.email)
+  if (cols.entrada != null) return base.map(r => ({ ...r, problemas: [!r.persona && 'persona', (!r.fecha || !r.entrada) && 'fechas', r.salida && r.salida <= r.entrada && 'horas'].filter(Boolean) }))
+  // Un renglón por fichaje: se juntan por persona y día, en orden de hora
+  const grupos = new Map()
+  for (const r of base) {
+    const k = `${r.persona || r.nombre}|${r.fecha}`
+    if (!grupos.has(k)) grupos.set(k, [])
+    grupos.get(k).push(r)
+  }
+  const out = []
+  for (const rs of grupos.values()) {
+    rs.sort((a, b) => String(a.hora).localeCompare(String(b.hora)))
+    let abierta = null
+    for (const r of rs) {
+      const salida = cols.sentido != null ? esSalida(r.sentido) : !!abierta
+      if (!salida) { if (abierta) out.push(abierta); abierta = { ...r, entrada: r.hora, salida: null } }
+      else if (abierta) { abierta.salida = r.hora; out.push(abierta); abierta = null }
+    }
+    if (abierta) out.push(abierta)
+  }
+  return out.map(r => ({ ...r, problemas: [!r.persona && 'persona', (!r.fecha || !r.entrada) && 'fechas', r.salida && r.salida <= r.entrada && 'horas'].filter(Boolean) }))
 }

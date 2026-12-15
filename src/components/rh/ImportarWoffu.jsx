@@ -1,14 +1,15 @@
 import { useMemo, useState } from 'react'
 import { supabase } from '../../lib/supabase'
 import { toast } from '../Toast'
-import { diaIso } from '../../lib/checador'
+import { diaIso, aInstante } from '../../lib/checador'
 import { textoDias } from '../../lib/ausencias'
-import { CAMPOS, leerArchivo, filaEncabezados, adivinarColumnas, tipoDeArchivo, interpretar, disponiblesDe, normal } from '../../lib/woffu'
+import { CAMPOS, leerArchivo, filaEncabezados, adivinarColumnas, tipoDeArchivo, interpretar, interpretarChecadas, disponiblesDe, normal } from '../../lib/woffu'
 
 const TIPOS = {
   saldos: { texto: 'Saldos de vacaciones', campos: ['email', 'nombre', 'apellidos', 'motivo', 'disponibles', 'asignados', 'disfrutados', 'pendientes', 'ingreso'] },
   solicitudes: { texto: 'Solicitudes de ausencia', campos: ['email', 'nombre', 'apellidos', 'motivo', 'inicio', 'fin', 'dias', 'estado', 'observaciones'] },
   ingresos: { texto: 'Fechas de ingreso', campos: ['email', 'nombre', 'apellidos', 'ingreso'] },
+  checadas: { texto: 'Historial de checadas (fichajes)', campos: ['email', 'nombre', 'apellidos', 'fecha', 'entrada', 'salida', 'hora', 'sentido'] },
 }
 const ESTADO_TXT = { aprobada: 'Aprobada', pendiente: 'Pendiente', rechazada: 'Rechazada', cancelada: 'Cancelada' }
 
@@ -54,6 +55,11 @@ export default function ImportarWoffu({ personas, motivos, recargarMotivos, dato
 
   const filas = useMemo(() => {
     if (!h || !tipo) return []
+    if (tipo === 'checadas') return interpretarChecadas(cuerpo, cols, personas).map(r => {
+      const m = manual[r.i] || {}
+      const x = { ...r, persona: m.persona ?? r.persona }
+      return { ...x, problemas: x.problemas.filter(p => p !== 'persona' || !x.persona) }
+    })
     return interpretar(cuerpo, cols, personas, motivos, tipo === 'ingresos' ? null : +motivoDef || null).map(r => {
       const m = manual[r.i] || {}
       const x = { ...r, persona: m.persona ?? r.persona, motivo: m.motivo ?? r.motivo }
@@ -72,7 +78,7 @@ export default function ImportarWoffu({ personas, motivos, recargarMotivos, dato
   const motivosFaltantes = [...new Set(filas.filter(f => f.problemas.includes('motivo') && f.motivoTexto).map(f => f.motivoTexto))]
   const repetidas = useMemo(() => {
     const vistos = new Map()
-    for (const f of listas) { const k = tipo === 'solicitudes' ? `${f.persona}|${f.motivo}|${f.inicio}|${f.fin}` : `${f.persona}|${f.motivo}`; vistos.set(k, (vistos.get(k) || 0) + 1) }
+    for (const f of listas) { const k = tipo === 'checadas' ? `${f.persona}|${f.fecha}|${f.entrada}` : tipo === 'solicitudes' ? `${f.persona}|${f.motivo}|${f.inicio}|${f.fin}` : `${f.persona}|${f.motivo}`; vistos.set(k, (vistos.get(k) || 0) + 1) }
     return [...vistos.values()].filter(n => n > 1).length
   }, [listas, tipo])
 
@@ -84,6 +90,15 @@ export default function ImportarWoffu({ personas, motivos, recargarMotivos, dato
   }
 
   async function importar() {
+    if (tipo === 'checadas') {
+      const tramos = listas.map(f => ({ email: f.persona, fecha: f.fecha, entrada: aInstante(f.fecha, f.entrada), salida: f.salida ? aInstante(f.fecha, f.salida) : null }))
+      setGuardando(true)
+      const { data, error } = await supabase.rpc('importar_checadas_woffu', { p_tramos: tramos })
+      setGuardando(false)
+      if (error) { toast(/importar_checadas_woffu/.test(error.message) ? 'Falta correr en Supabase la migración supabase/migration_2026_12_woffu_checadas.sql' : error.message, true); return }
+      setResultado({ checadas: data?.insertadas ?? 0, omitidas: data?.omitidas ?? 0 }); onListo?.()
+      return
+    }
     const saldos = [], solicitudes = [], ingresos = []
     for (const f of listas) {
       if (tipo === 'saldos' && disponiblesDe(f) != null) saldos.push({ email: f.persona, motivo_id: f.motivo, disponibles: disponiblesDe(f) })
@@ -111,13 +126,15 @@ export default function ImportarWoffu({ personas, motivos, recargarMotivos, dato
           {resultado ? (
             <div className="woffu-listo">
               <div className="ok">✓ Listo</div>
-              <p>Se cargaron <b>{resultado.saldos}</b> saldos, <b>{resultado.solicitudes}</b> solicitudes y <b>{resultado.ingresos}</b> fechas de ingreso.</p>
+              {resultado.checadas != null
+                ? <p>Se cargaron <b>{resultado.checadas}</b> franjas de checadas{resultado.omitidas ? <> y se omitieron <b>{resultado.omitidas}</b> que ya estaban o se enciman con lo checado en la app</> : null}. Quedan en el registro de jornada como “Importado de Woffu”.</p>
+                : <p>Se cargaron <b>{resultado.saldos}</b> saldos, <b>{resultado.solicitudes}</b> solicitudes y <b>{resultado.ingresos}</b> fechas de ingreso.</p>}
               <p className="ayuda">Si vuelves a importar un export más nuevo, los saldos se reemplazan y las solicitudes no se duplican.</p>
             </div>
           ) : !archivo ? (
             <>
               <ol className="pasos-woffu">
-                <li>En Woffu (cuenta de administrador) entra a <b>Informes</b> y abre el de <b>saldos de vacaciones</b> (o el de <b>ausencias</b> para el historial).</li>
+                <li>En Woffu (cuenta de administrador) entra a <b>Informes</b> y abre el de <b>saldos de vacaciones</b>, el de <b>ausencias</b> o el de <b>fichajes / registro de jornada</b> (historial de checadas).</li>
                 <li>Elige a todos los empleados y el año, y dale <b>Exportar → Excel</b>.</li>
                 <li>Sube aquí el archivo. Puedes subir uno y luego el otro.</li>
               </ol>
@@ -139,7 +156,7 @@ export default function ImportarWoffu({ personas, motivos, recargarMotivos, dato
                 <label className="campo">¿Qué trae el archivo?
                   <select value={tipo} onChange={e => { setTipo(e.target.value); setManual({}) }}>{Object.entries(TIPOS).map(([k, t]) => <option key={k} value={k}>{t.texto}</option>)}</select>
                 </label>
-                {tipo !== 'ingresos' && (
+                {!['ingresos', 'checadas'].includes(tipo) && (
                   <label className="campo">Motivo si no viene en el archivo
                     <select value={motivoDef} onChange={e => setMotivoDef(e.target.value)}><option value="">— Ninguno —</option>{motivos.map(m => <option key={m.id} value={m.id}>{m.nombre}</option>)}</select>
                   </label>
@@ -167,10 +184,33 @@ export default function ImportarWoffu({ personas, motivos, recargarMotivos, dato
                 {repetidas > 0 && <span className="mal">{repetidas} repetidos (se queda el último)</span>}
                 {motivosFaltantes.length > 0 && <button className="btn btn-outline btn-sm" onClick={crearMotivos}>Crear motivos: {motivosFaltantes.join(', ')}</button>}
               </div>
+              {tipo === 'checadas' && <p className="ayuda">Cada franja entra al checador y al registro de jornada como “Importado de Woffu”, con su hora original. Si ese día la persona ya checó en la app a esas horas, se omite. Se puede volver a importar: no se duplica.</p>}
               {tipo === 'saldos' && <p className="ayuda">El saldo de Woffu queda como el punto de partida de cada persona y <b>reemplaza</b> lo asignado a mano en la app para ese motivo. Lo que se pida en la app después de la fecha del export se descuenta de ahí.</p>}
 
               <div className="tabla-chk-wrap woffu-tabla">
                 <table className="tabla-chk">
+                  {tipo === 'checadas' ? (
+                    <>
+                      <thead><tr><th>En el archivo</th><th>Persona en la app</th><th>Día</th><th>Entrada</th><th>Salida</th></tr></thead>
+                      <tbody>
+                        {filas.slice(0, 400).map(f => (
+                          <tr key={`${f.i}-${f.entrada}`} className={f.problemas.length ? 'con-problema' : ''}>
+                            <td><div>{f.nombre || '—'}</div>{f.email && <div className="sub">{f.email}</div>}</td>
+                            <td>
+                              <select className={f.persona ? '' : 'falta'} value={f.persona || ''} onChange={e => setManual(m => ({ ...m, [f.i]: { ...m[f.i], persona: e.target.value || null } }))}>
+                                <option value="">— Elegir —</option>
+                                {personas.map(p => <option key={p.email} value={p.email}>{p.nombre}</option>)}
+                              </select>
+                            </td>
+                            <td>{f.fecha || <span className="falta-txt">sin fecha</span>}</td>
+                            <td>{f.entrada || <span className="falta-txt">sin hora</span>}</td>
+                            <td>{f.salida || (f.problemas.includes('horas') ? <span className="falta-txt">antes de la entrada</span> : <span className="sub">sin salida</span>)}</td>
+                          </tr>
+                        ))}
+                        {filas.length > 400 && <tr><td colSpan={5} className="sub">…y {filas.length - 400} más (se importan todas)</td></tr>}
+                      </tbody>
+                    </>
+                  ) : <>
                   <thead><tr>
                     <th>En el archivo</th><th>Persona en la app</th>{tipo !== 'ingresos' && <th>Motivo</th>}
                     {tipo === 'saldos' && <><th className="num">Disponibles</th><th className="num">Ya pedidos en la app</th></>}
@@ -208,6 +248,7 @@ export default function ImportarWoffu({ personas, motivos, recargarMotivos, dato
                       </tr>
                     ))}
                   </tbody>
+                  </>}
                 </table>
               </div>
               {tipo === 'saldos' && listas.some(f => f.persona && yaEnApp(f.persona, f.motivo)) && (
