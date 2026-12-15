@@ -1,6 +1,6 @@
 // Comercial: pipeline de oportunidades y seguimientos. Alimenta los indicadores comerciales del mes.
+import PestanasIndicadores from '../components/PestanasIndicadores'
 import { useCallback, useEffect, useMemo, useState } from 'react'
-import { useNavigate } from 'react-router-dom'
 import { supabase } from '../lib/supabase'
 import { useAuth } from '../hooks/useAuth'
 import { useVeDesempeno } from '../hooks/useVeDesempeno'
@@ -70,7 +70,6 @@ function Editor({ op, seguimientos, gente, proyectos, alCerrar, alGuardar, alBor
 }
 
 export default function Comercial() {
-  const navigate = useNavigate()
   const { profile } = useAuth()
   const permiso = useVeDesempeno(profile?.email)
   const [datos, setDatos] = useState(null)
@@ -134,10 +133,10 @@ export default function Comercial() {
           <label className="btn btn-outline" title="CSV con columnas: clave, nombre, cliente, linea, monto, moneda, etapa, fecha_creada, fecha_envio, fecha_cierre, responsable, motivo_perdida, notas">
             Importar CSV<input type="file" accept=".csv,text/csv" hidden onChange={importar} disabled={datos?.sinTablas} />
           </label>
-          <button className="btn btn-outline" onClick={() => navigate('/indicadores')}>Indicadores del mes</button>
           <button className="btn btn-primary" onClick={() => setEditando(NUEVA())} disabled={datos?.sinTablas}>+ Oportunidad</button>
         </div>
       </div>
+      <PestanasIndicadores />
       {datos?.sinTablas && <div className="card dsp-error">Falta correr en Supabase <code>supabase/migration_2026_12_indicadores_datos.sql</code> para guardar oportunidades.</div>}
       {error && <div className="card dsp-error">No se pudo cargar: {error}</div>}
       {!r ? (!error && <div className="spinner" />) : (

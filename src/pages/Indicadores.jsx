@@ -9,6 +9,7 @@ import { useVeDesempeno } from '../hooks/useVeDesempeno'
 import { cargarIndicadores, cargarCaptura, cargarEnvios, guardarItem, guardarEnvio, SECCIONES_IND, fmt, num1, pctTxt } from '../lib/indicadores'
 import { armarReporte, itemsDeCaptura, guardarSnapshot, valorTxt, metaTxt, formato, TONO, esDireccionGeneral } from '../lib/indicadoresReporte'
 import { mesIso, sumarMeses, textoMes } from '../lib/proyecciones'
+import { CLAVE_CIERRE, cierreDe, cierrePorOmision, estaCerrado, faltaTexto, fechaCierreTxt } from '../lib/cierreIndicadores'
 import PestanasIndicadores, { cadaCincoMinutos } from '../components/PestanasIndicadores'
 import { DatosDesempeno, RecargaDesempeno, VeDinero, ProyectoDetalle } from '../components/DesempenoProyecto'
 
@@ -199,6 +200,40 @@ function Temas({ fila, onGuardar, deshabilitado }) {
   )
 }
 
+/** Cuenta regresiva del cierre de captura. Dirección General la puede mover o cerrar ya. */
+function RelojCierre({ mes, captura, esDG, setCaptura }) {
+  const [ahora, setAhora] = useState(Date.now())
+  useEffect(() => { const i = setInterval(() => setAhora(Date.now()), 30000); return () => clearInterval(i) }, [])
+  const [editando, setEditando] = useState(false)
+  const iso = cierreDe(captura, mes)
+  const cerrado = estaCerrado(captura, mes, ahora)
+  const local = new Date(new Date(iso).getTime() - new Date(iso).getTimezoneOffset() * 60000).toISOString().slice(0, 16)
+  const guardar = async nuevo => {
+    try { await guardarItem(mes, CLAVE_CIERRE, { texto: nuevo }); setCaptura(await cargarCaptura(mes)); setEditando(false) } catch (e) { alert('No se pudo guardar: ' + (e.message || e)) }
+  }
+  return (
+    <div className={`ix-cierre ${cerrado ? 'cerrado' : ahora > new Date(iso).getTime() - 86400000 ? 'urgente' : ''}`}>
+      <span className="reloj" aria-hidden="true">{cerrado ? '🔒' : '⏳'}</span>
+      <div>
+        <b>{cerrado ? `Captura cerrada el ${fechaCierreTxt(iso)}` : `Cierre de captura: ${fechaCierreTxt(iso)} · faltan ${faltaTexto(iso, ahora)}`}</b>
+        <span className="sub">{cerrado ? 'La presentación sale con las áreas que sí enviaron; las demás aparecen como “No enviado a tiempo”.' : 'Si un área no envía antes de esa hora, la presentación sale sin ella.'}</span>
+      </div>
+      {esDG && (editando ? (
+        <span className="acciones">
+          <input type="datetime-local" className="input" defaultValue={local} onBlur={e => e.target.value && guardar(new Date(e.target.value).toISOString())} aria-label="Fecha y hora del cierre" />
+          <button className="btn btn-outline btn-sm" type="button" onClick={() => guardar(cierrePorOmision(mes))}>Por omisión</button>
+        </span>
+      ) : (
+        <span className="acciones">
+          <button className="btn btn-outline btn-sm" type="button" onClick={() => setEditando(true)}>Cambiar fecha</button>
+          {!cerrado && <button className="btn btn-outline btn-sm" type="button" onClick={() => window.confirm('¿Cerrar la captura ahora? Las áreas que no han enviado ya no podrán hacerlo.') && guardar(new Date().toISOString())}>Cerrar ya</button>}
+          {cerrado && <button className="btn btn-outline btn-sm" type="button" onClick={() => setEditando(true)}>Reabrir plazo</button>}
+        </span>
+      ))}
+    </div>
+  )
+}
+
 function PanelCaptura({ rep, crudo, mes, email, esDG, setCaptura, setEnvios }) {
   const yo = crudo.datos.directorio.find(d => lower(d.email) === lower(email))
   const [secId, setSecId] = useState(() => (esDG ? 'negocio' : AREA_A_SECCION[yo?.area] || 'admin'))
@@ -265,7 +300,9 @@ function PanelCaptura({ rep, crudo, mes, email, esDG, setCaptura, setEnvios }) {
       <div className="ix-acciones">
         {enviada
           ? (esDG ? <button className="btn btn-outline" type="button" disabled={enviando} onClick={() => enviar('borrador')}>Reabrir</button> : <span className="sub">Ya está enviada. Solo Dirección General la puede reabrir.</span>)
-          : <><span className="sub">{listos === items.length ? 'Todo palomeado.' : `Faltan ${items.length - listos} por palomear.`}</span>
+          : estaCerrado(cap, mes) && !esDG
+            ? <span className="sub">🔒 La captura cerró el {fechaCierreTxt(cierreDe(cap, mes))}: esta área sale en la presentación como “No enviado a tiempo”. Solo Dirección General puede reabrir el plazo.</span>
+            : <><span className="sub">{listos === items.length ? 'Todo palomeado.' : `Faltan ${items.length - listos} por palomear.`}</span>
              <button className="btn btn-primary" type="button" disabled={enviando || listos < items.length || sinTabla} onClick={() => enviar('enviada')}>{enviando ? 'Enviando…' : 'Enviar mi parte'}</button></>}
       </div>
     </div>
@@ -314,6 +351,8 @@ export default function Indicadores() {
 
   const envios = crudo?.envios && !crudo.envios._sinTabla ? crudo.envios : {}
   const enviadas = SECCIONES_IND.filter(s => envios[s.id]?.estado === 'enviada').length
+  const cerrado = crudo ? estaCerrado(crudo.captura, mes) : false
+  const lista = enviadas === SECCIONES_IND.length || cerrado
   const titular = crudo?.captura?.titular?.texto
   const abrirTodo = (sel, abrir) => document.querySelectorAll(`${sel} details`).forEach(d => { d.open = abrir })
   const irA = id => e => { e.preventDefault(); document.getElementById(id)?.scrollIntoView({ behavior: 'smooth', block: 'start' }) }
@@ -446,12 +485,13 @@ export default function Indicadores() {
               <div className="ix-track">{SECCIONES_IND.map(s => <span key={s.id} className={envios[s.id]?.estado === 'enviada' ? 'on' : ''} title={`${s.nombre}: ${envios[s.id]?.estado || 'borrador'}`} />)}</div>
               {enviadas < SECCIONES_IND.length && <span className="sub">Faltan: {SECCIONES_IND.filter(s => envios[s.id]?.estado !== 'enviada').map(s => s.responsable).join(', ')}</span>}
             </div>
+            <RelojCierre mes={mes} captura={crudo.captura} esDG={esDG} setCaptura={setCaptura} />
             <PanelCaptura rep={rep} crudo={crudo} mes={mes} email={profile?.email} esDG={esDG} setCaptura={setCaptura} setEnvios={setEnvios} />
           </Seccion>
 
-          <Seccion id="ix-presentacion" etiqueta="Presentación" titulo={enviadas === SECCIONES_IND.length ? 'La presentación está lista para imprimir' : `La presentación se libera cuando las ${SECCIONES_IND.length} áreas envían (van ${enviadas})`} texto="Mismo formato que la de noviembre: portada, temas clave, resumen, y por cada área su separador, sus temas clave, el top 10 y la tabla de indicadores contra el mes anterior. Se imprime a PDF tamaño carta horizontal, una lámina por página.">
+          <Seccion id="ix-presentacion" etiqueta="Presentación" titulo={enviadas === SECCIONES_IND.length ? 'La presentación está lista para imprimir' : cerrado ? `La presentación está lista con ${enviadas} de ${SECCIONES_IND.length} áreas (cerró la captura)` : `La presentación se libera cuando las ${SECCIONES_IND.length} áreas envían o cierra la captura (van ${enviadas})`} texto="Mismo formato que la de noviembre: portada, temas clave, resumen, y por cada área su separador, sus temas clave, el top 10 y la tabla de indicadores contra el mes anterior. Se imprime a PDF tamaño carta horizontal, una lámina por página.">
             <div className="ix-tools" style={{ justifyContent: 'flex-start' }}>
-              <button className="btn btn-primary" onClick={() => navigate(`/indicadores/presentacion?mes=${mes}`)}>{enviadas === SECCIONES_IND.length ? 'Abrir e imprimir' : 'Ver borrador'}</button>
+              <button className="btn btn-primary" onClick={() => navigate(`/indicadores/presentacion?mes=${mes}`)}>{lista ? 'Abrir e imprimir' : 'Ver borrador'}</button>
             </div>
           </Seccion>
         </DatosDesempeno.Provider></VeDinero.Provider></RecargaDesempeno.Provider>

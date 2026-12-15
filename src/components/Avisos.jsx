@@ -35,6 +35,7 @@ export default function Avisos({ email }) {
   const irAprobar = avisos?.admin ? '/checador?tab=admin&sub=ausencias' : '/checador?tab=equipo'
   if (avisos?.porAprobar) items.push({ k: 'aprobar', txt: <><b>{avisos.porAprobar}</b> {avisos.porAprobar === 1 ? 'solicitud' : 'solicitudes'} por aprobar (ausencias o correcciones)</>, ir: irAprobar })
   if (avisos?.conJefes) items.push({ k: 'conjefes', txt: <><b>{avisos.conJefes}</b> {avisos.conJefes === 1 ? 'solicitud' : 'solicitudes'} en curso con sus jefes</>, ir: '/checador?tab=admin&sub=ausencias' })
+  if (avisos?.vencidas) items.push({ k: 'vencidas', txt: <><b>{avisos.vencidas}</b> {avisos.vencidas === 1 ? 'factura vencida' : 'facturas vencidas'} sin cobrar</>, ir: '/cobranza' })
   if (!items.length) return null
 
   return (

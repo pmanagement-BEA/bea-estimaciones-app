@@ -2,7 +2,8 @@
 // cobrado del mes y días de cobro en Indicadores y Finanzas.
 import { useCallback, useEffect, useMemo, useState } from 'react'
 import ChipProyecto from '../components/ChipProyecto'
-import { useNavigate } from 'react-router-dom'
+import PestanasIndicadores from '../components/PestanasIndicadores'
+import { descargarTexto } from '../lib/checador'
 import { useAuth } from '../hooks/useAuth'
 import { useVeDesempeno } from '../hooks/useVeDesempeno'
 import { cargarProyectosCobranza, filasCobranza, resumenCobranza, marcarFacturaCobro, tieneColumnasCobro, ESTADOS_COBRO } from '../lib/cobranza'
@@ -37,7 +38,6 @@ function Fila({ f, sel, alternar, sinColumnas, alGuardar }) {
 }
 
 export default function Cobranza() {
-  const navigate = useNavigate()
   const { profile } = useAuth()
   const permiso = useVeDesempeno(profile?.email)
   const [projects, setProjects] = useState(null)
@@ -83,6 +83,15 @@ export default function Cobranza() {
     setSel(new Set())
   }
 
+  // Exportar lo que está filtrado (para administración o contabilidad)
+  function exportar() {
+    const c = v => { const t = v == null ? '' : String(v); return /[",\n]/.test(t) ? `"${t.replace(/"/g, '""')}"` : t }
+    const cab = ['Proyecto', 'Cliente', 'Estimación', 'Mes', 'Monto sin IVA', 'Moneda', 'Fecha factura', 'Folio', 'Vence', 'Fecha cobro', 'Estado', 'Días vencida']
+    const filasCsv = visibles.map(f => [f.p.name, f.p.client || '', '#' + String(f.e.number).padStart(3, '0'), f.mes, (Math.round(f.monto * 100) / 100).toFixed(2), f.moneda,
+      f.e.fecha_factura || '', f.e.folio_factura || '', f.vence || '', f.e.fecha_cobro || '', f.estado, f.diasVencida || ''])
+    descargarTexto('\ufeff' + [cab, ...filasCsv].map(r => r.map(c).join(',')).join('\n'), `cobranza-${new Date().toISOString().slice(0, 10)}.csv`)
+  }
+
   if (permiso == null) return <div className="main"><div className="spinner" /></div>
   if (!permiso) return <div className="main"><div className="empty-state"><h3>Cobranza</h3><p>Solo la ven coordinadores, administración, PMO y Dirección.</p></div></div>
 
@@ -94,10 +103,11 @@ export default function Cobranza() {
           <div className="page-subtitle">Cada estimación Enviada: cuándo se facturó y cuándo se cobró · montos sin IVA</div>
         </div>
         <div className="flex no-print" style={{ gap: 8, alignItems: 'center' }}>
-          <button className="btn btn-outline" onClick={() => navigate('/indicadores')}>Indicadores del mes</button>
+          <button className="btn btn-outline" onClick={exportar} disabled={!visibles.length}>⬇ Excel (CSV)</button>
           <button className="btn btn-outline" onClick={cargar}>Actualizar</button>
         </div>
       </div>
+      <PestanasIndicadores />
       {sinColumnas && <div className="card dsp-error">Falta correr en Supabase <code>supabase/migration_2026_12_indicadores_datos.sql</code> para poder marcar facturas y cobros.</div>}
       {error && <div className="card dsp-error">No se pudo cargar: {error}</div>}
       {!projects ? (!error && <div className="spinner" />) : (
