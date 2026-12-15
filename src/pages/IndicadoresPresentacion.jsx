@@ -1,7 +1,8 @@
 // Presentación de Indicadores del mes (RC-DI-05), con el formato de la que se presentaba en junta:
 // láminas 4:3 (10 × 7.5 in), portada, temas clave, resumen, lo que requiere atención y, por área,
 // separador, temas clave del área, top 10 de proyectos y tabla de indicadores contra el mes anterior.
-// Se imprime solo cuando las nueve áreas enviaron su captura; antes se ve como borrador.
+// Se imprime cuando las nueve áreas enviaron su captura o ya cerró el plazo (las que faltan salen como "No enviado a tiempo").
+import { estaCerrado } from '../lib/cierreIndicadores'
 import { useEffect, useMemo, useState } from 'react'
 import { useNavigate, useSearchParams } from 'react-router-dom'
 import { useAuth } from '../hooks/useAuth'
@@ -60,7 +61,8 @@ export default function IndicadoresPresentacion() {
 
   const envios = crudo.envios && !crudo.envios._sinTabla ? crudo.envios : {}
   const enviadas = SECCIONES_IND.filter(s => envios[s.id]?.estado === 'enviada').length
-  const lista = enviadas === SECCIONES_IND.length
+  const cerrado = estaCerrado(crudo.captura, mes)
+  const lista = enviadas === SECCIONES_IND.length || cerrado
   const borrador = !lista
   const ant = textoMes(rep.ant).split(' ')[0]
   const act = textoMes(mes).split(' ')[0]
@@ -109,6 +111,7 @@ export default function IndicadoresPresentacion() {
       <Lamina key={s.id + '-sep'} clase="lm-sep" borrador={borrador}>
         <img className="lm-fondo" src={`${BASE}fondos/${FONDOS[k % FONDOS.length]}.webp`} alt="" />
         <div className="lm-sep-t">{s.nombre}</div>
+        {cerrado && envios[s.id]?.estado !== 'enviada' && <div className="lm-noenviado">No enviado a tiempo · los datos automáticos sí se incluyen</div>}
         <div className="lm-sep-pie"><img src={`${BASE}bea_logo_blanco.png`} alt="" /><span>01-800-BEA-LEED · www.bioconstruccion.com.mx</span></div>
       </Lamina>,
     )
@@ -144,11 +147,11 @@ export default function IndicadoresPresentacion() {
       <div className="page-header no-print">
         <div>
           <h1 className="page-title">Presentación <span className="accent">de indicadores</span></h1>
-          <div className="page-subtitle">{textoMes(mes)} · {laminas.length} láminas · {lista ? 'lista para imprimir' : `borrador: van ${enviadas} de ${SECCIONES_IND.length} áreas enviadas`}</div>
+          <div className="page-subtitle">{textoMes(mes)} · {laminas.length} láminas · {lista ? (enviadas < SECCIONES_IND.length ? `lista: ${enviadas} de ${SECCIONES_IND.length} áreas a tiempo` : 'lista para imprimir') : `borrador: van ${enviadas} de ${SECCIONES_IND.length} áreas enviadas`}</div>
         </div>
         <div className="flex" style={{ gap: 8 }}>
           <button className="btn btn-outline" onClick={() => navigate('/indicadores')}>Volver</button>
-          <button className="btn btn-primary" onClick={imprimir} disabled={!lista} title={lista ? 'Imprimir o guardar como PDF' : 'Se libera cuando las nueve áreas envían'}>Imprimir / PDF</button>
+          <button className="btn btn-primary" onClick={imprimir} disabled={!lista} title={lista ? 'Imprimir o guardar como PDF' : 'Se libera cuando las nueve áreas envían o cierra la captura'}>Imprimir / PDF</button>
         </div>
       </div>
       <div className="pres-laminas">{laminas}</div>

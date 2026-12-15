@@ -1,7 +1,7 @@
 // Finanzas (solo Dirección / Finanzas): cuánto cuesta y cuánto genera cada persona, margen por proyecto,
 // egresos y punto de equilibrio. Los costos solo los ve quien tiene public.ve_costos().
+import PestanasIndicadores from '../components/PestanasIndicadores'
 import { Fragment, useCallback, useEffect, useMemo, useState } from 'react'
-import { useNavigate } from 'react-router-dom'
 import { cargarDesempeno, calcularDesempeno, AREAS } from '../lib/desempeno'
 import { puedeVerCostos, cargarCostos, calcularFinanzas, guardarCosto, agregarEgresos, borrarEgreso, costoDe, leerCsvEgresos } from '../lib/finanzas'
 import { negocio } from '../lib/negocio'
@@ -37,7 +37,6 @@ function CostoInput({ g, mes, costos, alGuardar }) {
 }
 
 export default function Finanzas() {
-  const navigate = useNavigate()
   const [acceso, setAcceso] = useState(null)
   const [mes, setMes] = useState(() => { const d = new Date(); d.setDate(1); d.setMonth(d.getMonth() - 1); return mesIso(d) })
   const [vista, setVista] = useState('resumen')
@@ -85,10 +84,10 @@ export default function Finanzas() {
         </div>
         <div className="flex no-print" style={{ gap: 8, alignItems: 'center' }}>
           <input type="month" className="input" value={mes} max={mesIso(new Date())} onChange={ev => ev.target.value && setMes(ev.target.value)} aria-label="Mes" />
-          <button className="btn btn-outline" onClick={() => navigate('/indicadores')}>Indicadores del mes</button>
           <button className="btn btn-outline" onClick={cargar}>Actualizar</button>
         </div>
       </div>
+      <PestanasIndicadores />
       <div className="tabs no-print dsp-tabs">{VISTAS.map(([v, t]) => <div key={v} className={`tab${vista === v ? ' active' : ''}`} onClick={() => setVista(v)} role="tab" aria-selected={vista === v}>{t}</div>)}</div>
       {error && <div className="card dsp-error">No se pudo cargar: {error}</div>}
       {!f ? (!error && <div className="spinner" />) : (

@@ -1,14 +1,21 @@
-// Pestañas de Indicadores: el reporte del mes y los indicadores de cada persona, en una sola sección.
+// Pestañas de Indicadores: el reporte del mes, los indicadores de cada persona, cobranza, comercial y finanzas.
+// Finanzas solo aparece para quien tiene permiso de costos (ve_costos).
+import { useEffect, useState } from 'react'
 import { useLocation, useNavigate } from 'react-router-dom'
+import { puedeVerCostos } from '../lib/finanzas'
 
-const PESTANAS = [['/indicadores', 'Del mes'], ['/indicadores/individuales', 'Individuales']]
+const PESTANAS = [['/indicadores', 'Del mes'], ['/indicadores/individuales', 'Individuales'], ['/cobranza', 'Cobranza'], ['/comercial', 'Comercial']]
+let costosGuardado = null
 
 export default function PestanasIndicadores() {
   const { pathname } = useLocation()
   const navigate = useNavigate()
+  const [costos, setCostos] = useState(costosGuardado)
+  useEffect(() => { if (costosGuardado == null) puedeVerCostos().then(r => { costosGuardado = !!r.ve; setCostos(costosGuardado) }).catch(() => {}) }, [])
+  const lista = costos ? [...PESTANAS, ['/finanzas', 'Finanzas']] : PESTANAS
   return (
     <div className="tabs no-print" role="tablist">
-      {PESTANAS.map(([ruta, t]) => (
+      {lista.map(([ruta, t]) => (
         <div key={ruta} className={`tab${pathname === ruta ? ' active' : ''}`} role="tab" aria-selected={pathname === ruta} tabIndex={0}
           onClick={() => navigate(ruta)} onKeyDown={e => e.key === 'Enter' && navigate(ruta)}>{t}</div>
       ))}

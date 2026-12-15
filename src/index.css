@@ -365,6 +365,15 @@ input[type="checkbox"]{width:16px;height:16px;cursor:pointer;accent-color:var(--
 .filtros-proy{display:flex;gap:10px;flex-wrap:wrap;align-items:center;padding:10px 14px}
 .filtros-proy label{font-size:12px;display:flex;gap:6px;align-items:center}
 .selector-mes{display:flex;gap:8px;align-items:center;flex-wrap:wrap;margin-bottom:12px}
+/* Cierre de captura de Indicadores */
+.ix-cierre{display:flex;gap:12px;align-items:center;flex-wrap:wrap;padding:12px 14px;margin:10px 0;border-radius:10px;border:1px solid var(--border);background:var(--surface)}
+.ix-cierre .reloj{font-size:22px}
+.ix-cierre > div{display:flex;flex-direction:column;gap:2px;flex:1;min-width:240px}
+.ix-cierre .sub{font-size:12.5px;color:var(--text-muted)}
+.ix-cierre .acciones{display:flex;gap:6px;align-items:center;flex-wrap:wrap}
+.ix-cierre.urgente{border-color:#D97706;background:var(--warning-soft)}
+.ix-cierre.cerrado{border-color:var(--border-strong)}
+.lm-noenviado{position:absolute;left:50%;bottom:22%;transform:translateX(-50%);background:rgba(220,38,38,.92);color:#fff;font-weight:700;font-size:15px;padding:8px 18px;border-radius:99px;letter-spacing:.02em}
 /* Color y bitácora de proyectos */
 .chip-proy-punto{display:inline-block;border-radius:50%;flex:none;vertical-align:1px;box-shadow:0 0 0 2px var(--card)}
 .chip-proy{display:inline-flex;align-items:center;gap:6px}

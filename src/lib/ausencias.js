@@ -211,5 +211,19 @@ export async function cargarAvisos(email) {
   const correcciones = (corr.error ? [] : corr.data || []).filter(c => c.email !== email)
   const porAprobar = pendientes.filter(a => apruebo(email, a.email, gente, admin)).length + correcciones.filter(c => apruebo(email, c.email, gente, admin)).length
   const conJefes = admin && hayJefes(gente) ? pendientes.filter(a => !apruebo(email, a.email, gente, admin)).length : 0
-  return { porElegir, porAprobar, conJefes, admin, jefe: tengoEquipo(email, gente) }
+  return { porElegir, porAprobar, conJefes, admin, jefe: tengoEquipo(email, gente), vencidas: await facturasVencidas() }
+}
+
+/** Facturas vencidas (facturadas, sin cobrar y pasados los días de crédito), solo para quien ve Cobranza. */
+async function facturasVencidas() {
+  const { data: ve } = await supabase.rpc('ve_desempeno')
+  if (!ve) return 0
+  const { data, error } = await supabase.from('estimations').select('fecha_factura, fecha_cobro, projects(dias_credito)')
+    .eq('status', 'Enviada').not('fecha_factura', 'is', null).is('fecha_cobro', null)
+  if (error) return 0
+  const hoy = diaIso()
+  return (data || []).filter(e => {
+    const d = new Date(`${e.fecha_factura}T12:00:00`); const dc = e.projects?.dias_credito; d.setDate(d.getDate() + (dc != null && Number.isFinite(+dc) ? +dc : 30))
+    return d.toISOString().slice(0, 10) < hoy
+  }).length
 }
