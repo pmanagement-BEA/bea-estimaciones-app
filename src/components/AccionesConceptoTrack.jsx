@@ -22,8 +22,16 @@ export default function AccionesConceptoTrack({ projectId, conceptId, onCambio }
     if (!projectId || !conceptId) return
     let vivo = true
     estadoConcepto(projectId, conceptId).then(x => vivo && setSt(x)).catch(() => vivo && setSt(null))
-    cargarHorasConceptos(projectId).then(m => vivo && setHoras(m?.[conceptId] || null)).catch(() => {})
     return () => { vivo = false }
+  }, [projectId, conceptId, version])
+  // Horas del concepto: se actualizan cada minuto (con el cronómetro corriendo, "quedan" va bajando)
+  useEffect(() => {
+    if (!projectId || !conceptId) return
+    let vivo = true
+    const leer = () => cargarHorasConceptos(projectId).then(m => vivo && setHoras(m?.[conceptId] || null)).catch(() => {})
+    leer()
+    const i = setInterval(leer, 60000)
+    return () => { vivo = false; clearInterval(i) }
   }, [projectId, conceptId, version])
 
   if (!projectId || !conceptId || st === null) return null
@@ -40,11 +48,13 @@ export default function AccionesConceptoTrack({ projectId, conceptId, onCambio }
   return (
     <div className="acc-concepto-trk">
       <span className="txt"><b>{st.concept.key}</b> {st.concept.description}</span>
-      {horas?.tope > 0 && (
+      {horas && (horas.tope > 0 ? (
         <span className={`hc-chip ${semaforo(horas)}`} title={`${fmtH(horas.usadas)} usadas de ${fmtH(horas.tope)} (Toggl + Track)`}>
-          {horas.topado ? '🔒 En su tope: pide al coordinador que lo libere' : `quedan ${fmtH(Math.max(0, horas.restantes))} de ${fmtH(horas.tope)}`}
+          {horas.topado ? '🔒 En su tope: pide al coordinador que lo libere' : <>⏱ Le quedan <b>{fmtH(Math.max(0, horas.restantes))}</b> de {fmtH(horas.tope)}</>}
         </span>
-      )}
+      ) : (
+        <span className="hc-chip" title="Este concepto todavía no tiene tope de horas (falta su presupuesto en el RC-OP-43)">⏱ Lleva {fmtH(horas.usadas)} · sin tope</span>
+      ))}
       <span className="estados">
         <span className={`chip ${st.cobrado ? 'si' : 'no'}`}>{st.cobrado ? '✓ Cobrado' : `Cobrado: falta ${fmtMoney(st.porEstimar, moneda)}`}</span>
         {!st.cobrado && <span className={`chip ${st.proyectado ? 'si' : 'no'}`}>{st.proyectado ? `✓ Proyectado ${textoMes(st.proyectado.mes)}` : 'Sin proyectar'}</span>}
