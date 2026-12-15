@@ -195,19 +195,21 @@ export async function ligaComprobante(ruta) {
  * la persona no tiene jefe) y, para RH, las que están en curso con sus jefes (solo para que esté al tanto).
  */
 export async function cargarAvisos(email) {
-  const [cal, mot, aus, adm, gente] = await Promise.all([
+  const [cal, mot, aus, adm, gente, corr] = await Promise.all([
     supabase.from('calendario_bea').select('fecha, nombre, tipo').in('tipo', ['winter', 'summer']).gte('fecha', diaIso()),
     supabase.from('ausencia_motivos').select('id, nombre'),
     supabase.from('ausencias').select('id, email, motivo_id, inicio, fin, estado').in('estado', ['pendiente', 'aprobada']).gte('fin', diaIso()),
     supabase.rpc('es_admin_checador'),
     cargarGente(),
+    supabase.from('checadas_correcciones').select('id, email').eq('estado', 'pendiente'),
   ])
   const admin = !!adm.data
   const todas = aus.data || []
   const mias = todas.filter(a => a.email === email)
   const porElegir = temporadasDe(cal.data || [], mias, mot.data || []).filter(t => !t.elegida)
   const pendientes = todas.filter(a => a.estado === 'pendiente' && a.email !== email)
-  const porAprobar = pendientes.filter(a => apruebo(email, a.email, gente, admin)).length
+  const correcciones = (corr.error ? [] : corr.data || []).filter(c => c.email !== email)
+  const porAprobar = pendientes.filter(a => apruebo(email, a.email, gente, admin)).length + correcciones.filter(c => apruebo(email, c.email, gente, admin)).length
   const conJefes = admin && hayJefes(gente) ? pendientes.filter(a => !apruebo(email, a.email, gente, admin)).length : 0
   return { porElegir, porAprobar, conJefes, admin, jefe: tengoEquipo(email, gente) }
 }

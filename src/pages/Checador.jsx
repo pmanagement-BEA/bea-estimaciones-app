@@ -10,7 +10,9 @@ import { mesIso, sumarMeses, textoMes } from '../lib/proyecciones'
 import {
   ZONA, HORARIO, mayuscula, diaIso, hhmm, hora, textoDia, abierta, textoHoras, resumenDia, resumenPeriodo,
   cargarChecadas, rangoDelMes, lunesDe, sumarDias, setCalendarioBea, nombreDia, esEvento, textoDiaLargo, setMotivosAusencia, motivoAusencia, diasEntre, TEMPORADAS, temporadaDia,
+  cargarConsentimiento, guardarConsentimiento, checarAhora, csvRegistro, csvJornada, descargarTexto,
 } from '../lib/checador'
+import AvisoChecador from '../components/AvisoChecador'
 import MisAusencias from '../components/rh/Ausencias'
 import AdminAusencias from '../components/rh/AdminAusencias'
 import Aprobaciones from '../components/rh/Aprobaciones'
@@ -119,13 +121,30 @@ function MiChecador({ email, nombre, nombrePorEmail }) {
   }
   useEffect(() => { setDatos(null); cargar() }, [email, desde, hasta])
 
-  async function checar() {
+  const [aviso, setAviso] = useState(undefined) // undefined: cargando · null: falta aceptarlo · { ubicacion }
+  const [pidiendoAviso, setPidiendoAviso] = useState(false)
+  useEffect(() => { cargarConsentimiento(email).then(setAviso) }, [email])
+
+  async function checar(acepto = aviso) {
+    if (!acepto) { setPidiendoAviso(true); return }
     setChecando(true)
-    const { data, error } = await supabase.rpc('checar')
+    try {
+      const { checada: data, conUbicacion } = await checarAhora({ ubicacion: !!acepto.ubicacion })
+      toast(`${data?.salida ? `Salida a las ${hora(data.salida)}` : `Entrada a las ${hora(data?.entrada || new Date())}`} ✓${acepto.ubicacion && !conUbicacion ? ' (sin ubicación: el navegador no la dio)' : ''}`)
+    } catch (e) { toast('No se pudo checar: ' + e.message, true) }
     setChecando(false)
-    if (error) { toast('No se pudo checar: ' + error.message, true); return }
-    toast(data?.salida ? `Salida a las ${hora(data.salida)} ✓` : `Entrada a las ${hora(data?.entrada || new Date())} ✓`)
     cargar()
+  }
+  async function aceptarAviso(ubicacion) {
+    await guardarConsentimiento(email, ubicacion)
+    const a = { version: 'ok', ubicacion }
+    setAviso(a); setPidiendoAviso(false)
+    checar(a)
+  }
+  function bajarMes() {
+    const ev = (datos?.eventos || []).filter(e => e.fecha >= dMes && e.fecha <= hMes)
+    descargarTexto(csvJornada(dias, nombre, email), `jornada-${email.split('@')[0]}-${mes}.csv`)
+    if (ev.length) descargarTexto(csvRegistro(ev, nombrePorEmail), `registro-${email.split('@')[0]}-${mes}.csv`)
   }
 
   const ch = datos?.checadas || [], ed = datos?.ediciones || [], au = datos?.ausencias || []
@@ -161,11 +180,11 @@ function MiChecador({ email, nombre, nombrePorEmail }) {
               {hoyDia.franjas.length === 0 ? <span className="vacio">Sin franjas</span> : hoyDia.franjas.map(f => <span key={f.id} className={abierta(f) ? 'abierta' : ''}>{hhmm(f.entrada)} → {f.salida ? hhmm(f.salida) : 'ahora'}</span>)}
             </div>
             <div className="horario">Horario {HORARIO.bloques}</div>
-            <button className="link" onClick={() => setAbierto(hoy)}>Ver o editar el día</button>
+            <button className="link" onClick={() => setAbierto(hoy)}>Ver el día o pedir corrección</button>
           </div>
         </div>
         <div className="accion">
-          <button className={`btn-checar ${dentro ? 'salida' : 'entrada'}`} onClick={checar} disabled={checando || !datos}>
+          <button className={`btn-checar ${dentro ? 'salida' : 'entrada'}`} onClick={() => checar()} disabled={checando || !datos || aviso === undefined}>
             <span className="punto" />{checando ? 'Checando…' : dentro ? 'Checar salida' : 'Checar entrada'}
           </button>
         </div>
@@ -178,26 +197,31 @@ function MiChecador({ email, nombre, nombrePorEmail }) {
       </div>
 
       <div className="section-header" style={{ marginTop: 22 }}><span className="section-title">Mi presencia</span></div>
-      <SelectorMes mes={mes} setMes={setMes} ayuda="Clic en un día para ver el detalle o editarlo · solo tú y los administradores ven tus checadas" />
-      {rMes.sinSalida > 0 && <div className="aviso-chk">⚠ Tienes {rMes.sinSalida} {rMes.sinSalida === 1 ? 'día' : 'días'} sin salida este mes: ábrelo y corrígelo con “Editar día”.</div>}
+      <div className="barra-mes-chk">
+        <SelectorMes mes={mes} setMes={setMes} ayuda="Clic en un día para ver el detalle o pedir una corrección · lo ven tú, tu jefe directo y RH" />
+        <button className="btn btn-outline btn-sm" onClick={bajarMes} disabled={!datos} title="Tu jornada del mes y el registro (para ti o para la autoridad)">⬇ Descargar mi registro</button>
+      </div>
+      {rMes.sinSalida > 0 && <div className="aviso-chk">⚠ Tienes {rMes.sinSalida} {rMes.sinSalida === 1 ? 'día' : 'días'} sin salida este mes: ábrelo y pide la corrección a tu jefe.</div>}
       {!datos ? <div className="vacio-chk">Cargando…</div> : <TablaPresencia dias={dias} alAbrir={setAbierto} />}
 
       {abierto && datos && (
         <PanelDiaChecador
           key={abierto}
           dia={resumenDia(abierto, ch.filter(c => c.fecha === abierto), ed, ahora, au)}
-          email={email} nombre={nombre} nombrePorEmail={nombrePorEmail} puedeEditar
+          email={email} nombre={nombre} nombrePorEmail={nombrePorEmail} modo="propio"
+          eventos={(datos.eventos || []).filter(e => e.fecha === abierto)} correcciones={(datos.correcciones || []).filter(c => c.fecha === abierto)}
           onCerrar={() => setAbierto(null)} onGuardado={cargar}
           anterior={iAbierto >= 0 && iAbierto < dias.length - 1 ? () => setAbierto(dias[iAbierto + 1].fecha) : null}
           siguiente={iAbierto > 0 ? () => setAbierto(dias[iAbierto - 1].fecha) : null}
         />
       )}
+      {pidiendoAviso && <AvisoChecador onAceptar={aceptarAviso} onCerrar={() => setPidiendoAviso(false)} />}
     </>
   )
 }
 
 // ── Administrador ──
-function AdminChecador() {
+function AdminChecador({ yo }) {
   const ahora = useAhora(30000)
   const hoy = diaIso()
   const [mes, setMes] = useState(mesIso(new Date()))
@@ -274,7 +298,10 @@ function AdminChecador() {
         <div className="stat-box"><div className="stat-label">Días editados</div><div className="stat-value">{tot.ed}</div><div className="stat-sub">marcados como EDITADO</div></div>
         <div className="stat-box"><div className="stat-label">Sin salida</div><div className="stat-value" style={{ color: tot.sin ? '#9A5B00' : undefined }}>{tot.sin}</div><div className="stat-sub">franjas por corregir</div></div>
       </div>
-      <input className="buscar-chk" placeholder="Buscar persona, área o puesto…" value={buscar} onChange={e => setBuscar(e.target.value)} />
+      <div className="barra-mes-chk">
+        <input className="buscar-chk" placeholder="Buscar persona, área o puesto…" value={buscar} onChange={e => setBuscar(e.target.value)} />
+        <button className="btn btn-outline btn-sm" disabled={!datos?.eventos?.length} onClick={() => descargarTexto(csvRegistro(datos.eventos, nombrePorEmail), `registro-jornada-bea-${mes}.csv`)} title="Registro de jornada de todo el equipo (art. 132 fr. XXXIV LFT)">⬇ Registro del equipo ({textoMes(mes)})</button>
+      </div>
       {!datos ? <div className="vacio-chk">Cargando…</div> : (
         <div className="tabla-chk-wrap" style={{ marginTop: 10 }}>
           <table className="tabla-chk admin">
@@ -291,7 +318,16 @@ function AdminChecador() {
                     <td className="num">{r.trabajados}</td>
                     <td className="marcas">{r.editados > 0 && <span className="editado">{r.editados} EDITADO</span>}{r.sinSalida > 0 && <span className="aviso-sin">⚠ {r.sinSalida} sin salida</span>}</td>
                   </tr>,
-                  ab && <tr key={p.email + '-d'} className="detalle"><td colSpan={6}><TablaPresencia dias={r.dias} alAbrir={setAbierto} /></td></tr>,
+                  ab && <tr key={p.email + '-d'} className="detalle"><td colSpan={6}>
+                    <div className="barra-persona-chk">
+                      <button className="btn btn-outline btn-sm" onClick={() => {
+                        const ev = (datos.eventos || []).filter(e => e.email === p.email)
+                        descargarTexto(csvJornada(r.dias, p.nombre, p.email), `jornada-${p.email.split('@')[0]}-${mes}.csv`)
+                        if (ev.length) descargarTexto(csvRegistro(ev, nombrePorEmail), `registro-${p.email.split('@')[0]}-${mes}.csv`)
+                      }}>⬇ Registro de {p.nombre.split(' ')[0]} ({textoMes(mes)})</button>
+                    </div>
+                    <TablaPresencia dias={r.dias} alAbrir={setAbierto} />
+                  </td></tr>,
                 ]
               })}
             </tbody>
@@ -303,7 +339,8 @@ function AdminChecador() {
         <PanelDiaChecador
           key={persona + abierto}
           dia={diasSel[iAbierto] || resumenDia(abierto, [], [], ahora)}
-          email={sel.p.email} nombre={sel.p.nombre} nombrePorEmail={nombrePorEmail} puedeEditar
+          email={sel.p.email} nombre={sel.p.nombre} nombrePorEmail={nombrePorEmail} modo={sel.p.email === yo ? 'propio' : 'rh'}
+          eventos={(datos.eventos || []).filter(e => e.email === sel.p.email && e.fecha === abierto)} correcciones={(datos.correcciones || []).filter(c => c.email === sel.p.email && c.fecha === abierto)}
           onCerrar={() => setAbierto(null)} onGuardado={cargar}
           anterior={iAbierto >= 0 && iAbierto < diasSel.length - 1 ? () => setAbierto(diasSel[iAbierto + 1].fecha) : null}
           siguiente={iAbierto > 0 ? () => setAbierto(diasSel[iAbierto - 1].fecha) : null}
@@ -446,7 +483,7 @@ export default function Checador() {
             <button key={k} className={sub === k ? 'activa' : ''} onClick={() => setSub(k)}>{t}</button>
           ))}
         </div>
-        {sub === 'presencia' && <AdminChecador key={calendario.length} />}
+        {sub === 'presencia' && <AdminChecador key={calendario.length} yo={email} />}
         {sub === 'ausencias' && <AdminAusencias yo={email} motivos={motivos} recargarMotivos={recargarMotivos} nombres={nombres} personas={personas} gente={gente} />}
         {sub === 'calendario' && <CalendarioBea dias={calendario} alCambiar={cargarCalendario} />}
       </>

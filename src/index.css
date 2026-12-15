@@ -365,6 +365,28 @@ input[type="checkbox"]{width:16px;height:16px;cursor:pointer;accent-color:var(--
 .filtros-proy{display:flex;gap:10px;flex-wrap:wrap;align-items:center;padding:10px 14px}
 .filtros-proy label{font-size:12px;display:flex;gap:6px;align-items:center}
 .selector-mes{display:flex;gap:8px;align-items:center;flex-wrap:wrap;margin-bottom:12px}
+/* Registro de jornada LFT: correcciones, eventos, descargas y aviso */
+.barra-mes-chk{display:flex;gap:10px;align-items:center;justify-content:space-between;flex-wrap:wrap;margin-bottom:12px}
+.barra-mes-chk .selector-mes{margin-bottom:0}
+.barra-mes-chk .buscar-chk{flex:1;min-width:220px}
+.barra-persona-chk{display:flex;justify-content:flex-end;margin:4px 0 8px}
+.panel-dia .registro-dia .eventos{list-style:none;margin:6px 0 0;padding:0;display:flex;flex-direction:column;gap:4px}
+.panel-dia .registro-dia li{display:flex;gap:8px;align-items:baseline;flex-wrap:wrap;font-size:12.5px;color:var(--text-soft);padding:4px 0;border-bottom:1px dashed var(--border)}
+.panel-dia .registro-dia .hm{font-variant-numeric:tabular-nums;font-weight:600;color:var(--text);min-width:62px}
+.panel-dia .registro-dia .tipo{font-weight:600;color:var(--navy)}
+.panel-dia .registro-dia .mapa{margin-left:auto;font-size:12px}
+.panel-dia .registro-dia .sin-ubic{margin-left:auto;font-size:11.5px;color:var(--text-muted)}
+.panel-dia .correccion-item{font-size:12.5px;padding:8px 10px;border:1px solid var(--border);border-radius:8px;margin-top:6px;background:var(--surface)}
+.chip-corr{display:inline-block;font-size:11px;font-weight:700;padding:1px 7px;border-radius:99px;background:var(--surface-2);color:var(--text-soft)}
+.chip-corr.pendiente{background:var(--warning-soft);color:#9A5B00}
+.chip-corr.aprobada{background:var(--green-soft);color:var(--green-dark)}
+.chip-corr.rechazada{background:var(--danger-soft);color:var(--danger)}
+.por-aprobar.correccion{border-left-color:#0EA5E9}
+.por-aprobar .cambio-corr{font-size:12.5px;color:var(--text-soft);margin-top:2px}
+.por-aprobar .cambio-corr span{display:inline-block;min-width:44px;color:var(--text-muted)}
+.aviso-chk-privacidad .cuerpo p{font-size:13.5px;line-height:1.5;margin:0 0 10px}
+.aviso-chk-privacidad .cuerpo ul{font-size:13.5px;line-height:1.5;margin:0 0 10px 18px;padding:0}
+.aviso-chk-privacidad .ubic-chk{display:flex;gap:8px;align-items:center;font-weight:600;font-size:13.5px;margin:6px 0}
 .selector-mes select{font-size:15px;font-weight:600;padding:6px 10px;min-width:200px}
 .ayuda{font-size:12px;color:var(--text-muted)}
 .kpis-proy{display:grid;grid-template-columns:repeat(auto-fit,minmax(170px,1fr));gap:12px;margin-bottom:16px}
