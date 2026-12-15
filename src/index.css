@@ -1179,6 +1179,8 @@ input[type=color]{width:34px;height:30px;border:1px solid var(--border);border-r
 .inicio-tarjeta.operacion{background:#0B3D24}.inicio-tarjeta.operacion .inicio-icono{color:#8FE0AE}
 .inicio-tarjeta.tiempo{background:#4A1320}.inicio-tarjeta.tiempo .inicio-icono{color:#F2B3C1}
 .inicio-tarjeta.gestion{background:#0E1F3D}.inicio-tarjeta.gestion .inicio-icono{color:#A9C2EC}
+/* Prueba: tarjeta de Estimaciones en rosa */
+.inicio-tarjeta.s-proyectos{background:#C2185B}.inicio-tarjeta.s-proyectos .inicio-icono{color:#FFD1E3}
 .inicio-icono{width:64px;height:64px;border-radius:50%;background:rgba(255,255,255,.10);border:1px solid rgba(255,255,255,.16);display:flex;align-items:center;justify-content:center}
 .inicio-nombre{font-size:17px;font-weight:700;color:#fff}
 .inicio-desc{font-size:13px;line-height:1.4;color:rgba(255,255,255,.74)}
