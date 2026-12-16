@@ -13,7 +13,7 @@ import AccionesConceptoTrack from '../components/AccionesConceptoTrack'
 import SolicitudesHoras from '../components/SolicitudesHoras'
 import {
   H, cargarProyectos, cargarActividades, cargarRegistros, cargarHistorico, cronometroActivo,
-  duracionMs, diaDe, textoH, horas, num, reloj, esIndirecto, leerDuracion,
+  duracionMs, diaDe, textoH, horas, num, reloj, esIndirecto, leerDuracion, HORAS_TRACK_SEMANA,
 } from '../lib/track'
 
 function useAhora(ms = 1000) {
@@ -216,7 +216,7 @@ function MiSemana({ email, porId }) {
         <button className="btn btn-sm btn-outline" onClick={() => setLunes(sumarDias(lunes, -7))}>‹</button>
         <strong>Semana del {textoDia(lunes)} al {textoDia(sumarDias(lunes, 6))}</strong>
         <button className="btn btn-sm btn-outline" onClick={() => setLunes(sumarDias(lunes, 7))} disabled={lunes >= lunesDe(diaIso())}>›</button>
-        <span className="ayuda">Total {textoH(total)} · {Math.round((total / (40 * H)) * 100)}% de 40 h</span>
+        <span className="ayuda">Total {textoH(total)} · {Math.round((total / (HORAS_TRACK_SEMANA * H)) * 100)}% de 37 h 30 (7 h 30 al día)</span>
       </div>
       {!rs ? <div className="vacio-chk">Cargando…</div> : (
         <div className="tabla-chk-wrap">

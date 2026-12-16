@@ -2,7 +2,7 @@ import { useEffect, useMemo, useRef, useState } from 'react'
 import { supabase } from '../lib/supabase'
 import { toast } from './Toast'
 import { diaIso, hhmm, aInstante, lunesDe, sumarDias, cargarChecadas } from '../lib/checador'
-import { cargarRegistros, duracionMs, diaDe, textoH, H } from '../lib/track'
+import { cargarRegistros, duracionMs, diaDe, textoH, H, HORAS_TRACK_SEMANA } from '../lib/track'
 import { BuscadorProyecto, useOpciones, SelectorActividad, juntar, resolverActividad } from './TrackCampos'
 import AccionesConceptoTrack from './AccionesConceptoTrack'
 
@@ -207,7 +207,7 @@ export default function CalendarioTrack({ email, proyectos, porId, version, alCa
   }, [activoArrastre])
 
   const semana = semanaIso(lunes)
-  const pct = Math.round((totalSemana / (40 * H)) * 100)
+  const pct = Math.round((totalSemana / (HORAS_TRACK_SEMANA * H)) * 100)
   return (
     <div className="cal-trk">
       <div className="barra-cal-trk">
@@ -216,7 +216,7 @@ export default function CalendarioTrack({ email, proyectos, porId, version, alCa
           <button className="btn btn-sm btn-outline" onClick={() => setLunes(lunesDe(diaIso()))}>{lunes === lunesDe(hoy) ? 'Esta semana' : 'Ir a hoy'} · S{semana}</button>
           <button className="btn btn-sm btn-outline" onClick={() => setLunes(sumarDias(lunes, 7))} aria-label="Semana siguiente">›</button>
         </div>
-        <div className="total"><span>TOTAL DE LA SEMANA</span> <strong>{hText(totalSemana)}</strong> <span className="pct">| {pct}%</span></div>
+        <div className="total"><span>TOTAL DE LA SEMANA</span> <strong>{hText(totalSemana)}</strong> <span className="pct" title="Meta: 7 h 30 por día hábil (37 h 30 a la semana), con 15 min de Reporte diario">| {pct}% de 37:30</span></div>
         <div className="zoom">
           <button className="btn btn-sm btn-ghost" disabled={zoom === 0} onClick={() => setZoom(z => z - 1)} aria-label="Alejar">−</button>
           <button className="btn btn-sm btn-ghost" disabled={zoom === ZOOMS.length - 1} onClick={() => setZoom(z => z + 1)} aria-label="Acercar">＋</button>

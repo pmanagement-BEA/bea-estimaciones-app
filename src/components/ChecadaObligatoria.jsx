@@ -83,11 +83,11 @@ export default function ChecadaObligatoria({ email, onSalir }) {
       <div className="modal-rh obligatoria" role="alertdialog" aria-modal="true" aria-labelledby="titulo-checada">
         <div className="cuerpo">
           <div className="icono-checada">⏱</div>
-          <h2 id="titulo-checada">{yaChecoHoy ? '¿De regreso? Checa tu entrada' : 'Checa tu entrada para empezar'}</h2>
+          <h2 id="titulo-checada">{yaChecoHoy ? (estado.dia.franjas.length === 1 ? '¿De regreso de comer? Checa tu entrada' : '¿De regreso? Checa tu entrada') : 'Checa tu entrada para empezar'}</h2>
           <p className="sub">
             {yaChecoHoy
-              ? <>Hoy llevas {textoHoras(estado.dia.ms)}. Para seguir usando la BEApp, vuelve a checar.</>
-              : <>Tu horario es {HORARIO.bloques}. Para usar la BEApp primero registra tu entrada.</>}
+              ? <>Hoy llevas {textoHoras(estado.dia.ms)} de {HORARIO.horas} h. Para seguir usando la BEApp, vuelve a checar.</>
+              : <>Horario BEA: {HORARIO.bloques}. Para usar la BEApp primero registra tu entrada.</>}
           </p>
           {!aviso && (
             <div className="aviso-corto">

@@ -45,6 +45,7 @@ export const GENERALES = [
   'CT-00-01 Administración/Comercial: Reunión',
   'CT-00-02 Reporte Mensual y Estimación',
   'CT-00-03 Traslados',
+  'CT-00-04 Reporte diario',
   'Administración',
 ]
 const limpio = n => (n || '').replace(/^#\d+\s*/, '').trim()

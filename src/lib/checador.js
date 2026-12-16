@@ -4,7 +4,24 @@ import { festivos } from '../utils/cierre.js'
 
 export const ZONA = 'America/Monterrey'
 /** Jornada de referencia (horario Escalón A-NL de Woffu): lunes a viernes hábiles, 8 h con 1 h 15 de comida. */
-export const HORARIO = { inicio: '08:00', fin: '17:15', horas: 8, bloques: '08:00–13:45 · 15:00–17:15', descanso: '1 h 15 min de comida' }
+// Horario BEA: se entra entre 08:00 y 09:00, comida de 13:45 a 15:00 (dos checadas al día) y se sale al juntar 8 h.
+// Si llegas a las 08:00 sales a las 17:15; si llegas más tarde, la salida se recorre lo mismo.
+export const HORARIO = {
+  inicio: '08:00', entradaMax: '09:00', comida: '13:45', regreso: '15:00', fin: '17:15', horas: 8,
+  bloques: 'entrada de 08:00 a 09:00 · comida de 13:45 a 15:00 · salida al cumplir 8 h', descanso: '1 h 15 min de comida',
+}
+const minHM = hm => { const [h, m] = hm.split(':').map(Number); return h * 60 + m }
+/** Minuto del día (hora de Monterrey) de un instante. */
+export const minutosDelDia = (t = Date.now()) => { const [h, m] = new Intl.DateTimeFormat('en-GB', { timeZone: 'America/Monterrey', hour: '2-digit', minute: '2-digit', hourCycle: 'h23' }).format(new Date(t)).split(':').map(Number); return h * 60 + m }
+/** Hora de salida que le toca según su primera entrada: entrada (no antes de las 08:00) + 8 h + 1 h 15 min de comida. */
+export function salidaEsperada(entrada) {
+  if (!entrada) return null
+  const m = minutosDelDia(entrada)
+  const sale = Math.max(m, minHM(HORARIO.inicio)) + HORARIO.horas * 60 + (minHM(HORARIO.regreso) - minHM(HORARIO.comida))
+  return new Date(new Date(entrada).getTime() + (sale - m) * 60000)
+}
+/** ¿Esta salida es la de comida? Primera salida del día, entre 13:00 y la hora de regreso. */
+export const esSalidaComida = (franjasHoy, t = Date.now()) => franjasHoy.length === 1 && minutosDelDia(t) >= 13 * 60 && minutosDelDia(t) < minHM(HORARIO.regreso)
 
 // Días propios de BEA (tabla calendario_bea): { 'YYYY-MM-DD': { nombre, tipo: 'festivo' | 'evento' } }
 let DIAS_BEA = {}

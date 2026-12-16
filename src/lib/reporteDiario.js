@@ -1,8 +1,8 @@
 // Reporte diario de Track (más los registros de Toggl del día, tabla track_toggl_entradas): en qué se fueron las horas de un día (empresa, área y persona) y quién registró
 // menos de lo que le tocaba. Lo ven solo quienes tienen ve_reporte_diario en el Directorio (public.ve_reporte_diario()).
-// Le tocaba = 8 h en día hábil; 0 en fin de semana, festivo (de ley o del calendario BEA) o con ausencia aprobada.
+// Le tocaba = 7 h 30 en día hábil (los 15 min antes y después de la comida no se registran); 0 en fin de semana, festivo (de ley o del calendario BEA) o con ausencia aprobada.
 import { supabase } from './supabase'
-import { cargarRegistros, duracionMs, esIndirecto, H } from './track'
+import { cargarRegistros, duracionMs, esIndirecto, H, HORAS_TRACK_DIA } from './track'
 import { aInstante } from './checador'
 import { cargarChecadas, setCalendarioBea, setMotivosAusencia, motivoAusencia, resumenDia, tipoDia, sumarDias, diaIso } from './checador'
 import { cargarMotivos } from './ausencias'
@@ -72,7 +72,7 @@ export function calcularDia(d, ahora = Date.now()) {
     const dia = resumenDia(d.fecha, franjas, [], ahora, aus)
     const track = regs.reduce((s, r) => s + duracionMs(r, ahora), 0)
     const indirectas = regs.reduce((s, r) => s + (esIndirecto(tpPorId.get(String(r.proyecto_id))) ? duracionMs(r, ahora) : 0), 0)
-    const esperadas = dia.esperadas
+    const esperadas = dia.esperadas ? HORAS_TRACK_DIA * H : 0
     const falta = Math.max(0, esperadas - track)
     const estado = dia.ausencia ? 'ausencia' : esperadas === 0 ? 'no-laboral' : track === 0 ? 'nada' : falta > 0.5 * H ? 'falta' : 'completo'
     return {

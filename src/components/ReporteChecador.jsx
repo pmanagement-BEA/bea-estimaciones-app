@@ -1,6 +1,6 @@
 // Reporte del Checador (dentro de Reporte diario): asistencia, faltas, retardos y salidas tempranas.
 import { Fragment, useCallback, useEffect, useMemo, useState } from 'react'
-import { rangoPeriodo, cargarPeriodo, calcularPeriodo, minDelDia, TOLERANCIA_MIN } from '../lib/reporteChecador'
+import { rangoPeriodo, cargarPeriodo, calcularPeriodo, minDelDia, LIMITE_ENTRADA } from '../lib/reporteChecador'
 import { textoHoras, textoDia, hhmm, HORARIO } from '../lib/checador'
 import { nombreCorto } from '../lib/proyecciones'
 import { diaHabilAnterior } from '../lib/reporteDiario'
@@ -10,7 +10,7 @@ const COLOR = { 'Consultoría': '#0B3D24', 'Commissioning': '#4A1320', 'Modelaci
 const h = ms => textoHoras(ms || 0)
 const dif = ms => textoHoras(ms || 0, true)
 const pct = (a, b) => (b > 0 ? `${Math.round(a / b * 100)}%` : '—')
-const LIM = (() => { const [hh, mm] = HORARIO.inicio.split(':').map(Number); return hh * 60 + mm + TOLERANCIA_MIN })()
+const LIM = LIMITE_ENTRADA
 
 function Marcas({ p }) {
   return (
@@ -110,7 +110,7 @@ export default function ReporteChecador() {
       <BarraFecha fecha={fecha} setFecha={setFecha} onActualizar={cargar} />
       <div className="dsp-chips rc-periodo">
         {[['dia', 'Día'], ['semana', 'Semana'], ['mes', 'Mes']].map(([k, txt]) => <button key={k} className={tipo === k ? 'activa' : ''} onClick={() => setTipo(k)}>{txt}</button>)}
-        <span className="sub">{desde === hasta ? textoDia(desde) : `${textoDia(desde)} – ${textoDia(hasta)}`} · retardo = entrada después de las {HORARIO.inicio} + {TOLERANCIA_MIN} min · salida esperada {HORARIO.fin}</span>
+        <span className="sub">{desde === hasta ? textoDia(desde) : `${textoDia(desde)} – ${textoDia(hasta)}`} · retardo = entrada después de las {HORARIO.entradaMax}; salida = entrada + 9 h 15 min</span>
       </div>
       {error && <div className="card" style={{ color: '#C53030' }}>No se pudo cargar: {error}</div>}
       {!r ? <div className="spinner" /> : !datos.checadas?.length ? (
@@ -123,7 +123,7 @@ export default function ReporteChecador() {
           <div className="summary-grid rd-kpis">
             <div className="stat-box"><div className="stat-label">Asistencia</div><div className="stat-value">{pct(t.asistio, t.habiles)}</div><div className="stat-sub">{t.asistio} de {t.habiles} días hábiles · {t.ausencias} con ausencia</div></div>
             <div className={`stat-box ${t.faltas ? 'rd-alerta' : ''}`}><div className="stat-label">Faltas</div><div className="stat-value">{t.faltas}</div><div className="stat-sub">días sin checar y sin ausencia</div></div>
-            <div className="stat-box"><div className="stat-label">Retardos</div><div className="stat-value">{t.retardos}</div><div className="stat-sub">{t.tempranas} salidas antes de las {HORARIO.fin}</div></div>
+            <div className="stat-box"><div className="stat-label">Retardos</div><div className="stat-value">{t.retardos}</div><div className="stat-sub">{t.tempranas} salidas antes de su hora</div></div>
             <div className="stat-box"><div className="stat-label">Horas checadas</div><div className="stat-value">{h(t.ms)}</div><div className="stat-sub">{dif(t.diferencia)} contra lo esperado · {t.sinSalida} sin salida</div></div>
           </div>
 

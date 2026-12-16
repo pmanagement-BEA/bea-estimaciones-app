@@ -76,6 +76,12 @@ export const reloj = ms => { const t = Math.floor(ms / 1000); return `${dos(Math
 
 /** Proyectos internos de BEA (000-BEA, 003-PMO, …): cuentan como horas indirectas. */
 // Indirecto: sin proyecto, claves 000–099 (internos de BEA) o proyecto de Toggl sin clave de 3 dígitos
+// Track lleva 7 h 30 al día (no 8): los 15 min antes y después de la comida son receso y no se registran.
+// Dentro de esas 7 h 30 van 15 min de "Reporte diario". Una semana = 5 × 7 h 30 = 37 h 30.
+export const HORAS_TRACK_DIA = 7.5
+export const HORAS_TRACK_SEMANA = HORAS_TRACK_DIA * 5
+export const REPORTE_DIARIO_MIN = 15
+
 export const esIndirecto = p => !p || /^00\d/.test(p.nombre || '') || /^0\d\d[\s-]/.test(p.nombre || '') || !/^\d{3}/.test(String(p.nombre || '').trim())
 
 /** Interpreta "1:30", "1.5", "90m", "2h" → milisegundos. */

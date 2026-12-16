@@ -10,7 +10,7 @@ import { mesIso, sumarMeses, textoMes } from '../lib/proyecciones'
 import {
   ZONA, HORARIO, mayuscula, diaIso, hhmm, hora, textoDia, abierta, textoHoras, resumenDia, resumenPeriodo,
   cargarChecadas, rangoDelMes, lunesDe, sumarDias, setCalendarioBea, nombreDia, esEvento, textoDiaLargo, setMotivosAusencia, motivoAusencia, diasEntre, TEMPORADAS, temporadaDia,
-  cargarConsentimiento, guardarConsentimiento, checarAhora, csvRegistro, csvJornada, descargarTexto,
+  cargarConsentimiento, guardarConsentimiento, checarAhora, salidaEsperada, esSalidaComida, csvRegistro, csvJornada, descargarTexto,
 } from '../lib/checador'
 import AvisoChecador from '../components/AvisoChecador'
 import PerfilChecador from '../components/PerfilChecador'
@@ -128,12 +128,23 @@ function MiChecador({ email, nombre, nombrePorEmail, irA }) {
   const [pidiendoAviso, setPidiendoAviso] = useState(false)
   useEffect(() => { cargarConsentimiento(email).then(setAviso) }, [email])
 
-  async function checar(acepto = aviso) {
+  const [advertencia, setAdvertencia] = useState(null) // salida sin 8 h: { llevas, falta, sale }
+
+  async function checar(acepto = aviso, confirmado = false) {
     if (!acepto) { setPidiendoAviso(true); return }
+    // Salida (que no es la de comida) sin haber juntado las 8 h: primero se advierte
+    const hd = resumenDia(hoy, (datos?.checadas || []).filter(c => c.fecha === hoy), datos?.ediciones || [], Date.now(), datos?.ausencias || [])
+    const estaDentro = hd.franjas.some(abierta)
+    const comida = estaDentro && esSalidaComida(hd.franjas)
+    if (estaDentro && !comida && !confirmado && hd.esperadas > 0 && hd.ms < HORARIO.horas * H) {
+      setAdvertencia({ llevas: hd.ms, falta: HORARIO.horas * H - hd.ms, sale: salidaEsperada(hd.entrada) })
+      return
+    }
+    setAdvertencia(null)
     setChecando(true)
     try {
       const { checada: data, conUbicacion } = await checarAhora({ ubicacion: !!acepto.ubicacion })
-      toast(`${data?.salida ? `Salida a las ${hora(data.salida)}` : `Entrada a las ${hora(data?.entrada || new Date())}`} ✓${acepto.ubicacion && !conUbicacion ? ' (sin ubicación: el navegador no la dio)' : ''}`)
+      toast(`${data?.salida ? (comida ? `Salida a comer a las ${hora(data.salida)}. Regresa y checa a las ${HORARIO.regreso}` : `Salida a las ${hora(data.salida)}`) : `Entrada a las ${hora(data?.entrada || new Date())}`} ✓${acepto.ubicacion && !conUbicacion ? ' (sin ubicación: el navegador no la dio)' : ''}`)
     } catch (e) { toast('No se pudo checar: ' + e.message, true) }
     setChecando(false)
     window.dispatchEvent(new Event('bea:checada'))
@@ -166,14 +177,17 @@ function MiChecador({ email, nombre, nombrePorEmail, irA }) {
 
   // Mensaje en lenguaje simple para hoy
   const faltaMs = Math.max(0, HORARIO.horas * H - hoyDia.ms)
-  const finHoy = dentro && faltaMs > 0 ? new Date(ahora + faltaMs) : null
+  const saleHoy = salidaEsperada(hoyDia.entrada)
+  // Si sigue en la mañana, completa a su hora de salida (ya cuenta la comida); si ya regresó, ahora + lo que falta
+  const enMañana = dentro && hoyDia.franjas.length === 1
+  const finHoy = dentro && faltaMs > 0 ? (enMañana && saleHoy ? saleHoy : new Date(ahora + faltaMs)) : null
   const mensaje = hoyDia.esperadas === 0
     ? (hoyDia.ausencia ? `Hoy tienes ${motivoAusencia(hoyDia.ausencia.motivo_id)?.nombre?.toLowerCase() || 'ausencia'} aprobada. ¡Que te vaya bien!` : 'Hoy no es día laborable.')
     : dentro
-      ? (faltaMs > 0 ? `Llevas ${textoHoras(hoyDia.ms)}. Te faltan ${textoHoras(faltaMs)}: completas tus ${HORARIO.horas} h a las ${hora(finHoy)}.` : `Ya completaste tus ${HORARIO.horas} h de hoy (${textoHoras(hoyDia.ms)}).`)
+      ? (faltaMs > 0 ? `Llevas ${textoHoras(hoyDia.ms)}. Te faltan ${textoHoras(faltaMs)}: ${enMañana ? `a comer de ${HORARIO.comida} a ${HORARIO.regreso} (checa tu salida y tu regreso) y ` : ''}completas tus ${HORARIO.horas} h a las ${hora(finHoy)}.` : `Ya completaste tus ${HORARIO.horas} h de hoy (${textoHoras(hoyDia.ms)}).`)
       : hoyDia.franjas.length
-        ? (faltaMs > 0 ? `Estás fuera. Llevas ${textoHoras(hoyDia.ms)}; te faltan ${textoHoras(faltaMs)} para tus ${HORARIO.horas} h.` : `Listo por hoy: ${textoHoras(hoyDia.ms)}.`)
-        : `Tu horario empieza a las ${HORARIO.inicio}. Checa tu entrada cuando llegues.`
+        ? (faltaMs > 0 ? `Estás fuera. Llevas ${textoHoras(hoyDia.ms)}; te faltan ${textoHoras(faltaMs)} para tus ${HORARIO.horas} h.${hoyDia.franjas.length === 1 ? ` Regresa de comer a las ${HORARIO.regreso} y checa tu entrada.` : ''}` : `Listo por hoy: ${textoHoras(hoyDia.ms)}.`)
+        : `Entra entre las ${HORARIO.inicio} y las ${HORARIO.entradaMax}. Checa tu entrada cuando llegues.`
   // Semana actual (lunes a viernes) y pendientes por corregir
   const semana = diasEntre(lunesDe(hoy), sumarDias(lunesDe(hoy), 4)).map(f => {
     if (f > hoy) return { fecha: f, futuro: true }
@@ -201,7 +215,7 @@ function MiChecador({ email, nombre, nombrePorEmail, irA }) {
             <div className="franjas-hoy">
               {hoyDia.franjas.length === 0 ? <span className="vacio">Sin franjas</span> : hoyDia.franjas.map(f => <span key={f.id} className={abierta(f) ? 'abierta' : ''}>{hhmm(f.entrada)} → {f.salida ? hhmm(f.salida) : 'ahora'}</span>)}
             </div>
-            <div className="horario">Horario {HORARIO.bloques}</div>
+            <div className="horario">{saleHoy ? <>Tu salida hoy: <b>{hora(saleHoy)}</b> · comida {HORARIO.comida}–{HORARIO.regreso}</> : <>Horario: {HORARIO.bloques}</>}</div>
             <button className="link" onClick={() => setAbierto(hoy)}>Ver el día o pedir corrección</button>
           </div>
         </div>
@@ -213,6 +227,21 @@ function MiChecador({ email, nombre, nombrePorEmail, irA }) {
       </section>
 
       <div className="mensaje-hoy" aria-live="polite">{mensaje}</div>
+      {advertencia && (
+        <div className="modal-overlay show" role="presentation" onClick={e => e.target === e.currentTarget && setAdvertencia(null)}>
+          <div className="modal-rh" role="alertdialog" aria-modal="true" aria-labelledby="titulo-adv-salida">
+            <header><h2 id="titulo-adv-salida">⚠ No has cumplido tus {HORARIO.horas} horas</h2><button className="cerrar" onClick={() => setAdvertencia(null)} aria-label="Cerrar">✕</button></header>
+            <div className="cuerpo">
+              <p>Hoy llevas <b>{textoHoras(advertencia.llevas)}</b>; te faltan <b>{textoHoras(advertencia.falta)}</b>.{advertencia.sale ? <> Tu hora de salida es a las <b>{hora(advertencia.sale)}</b>.</> : null}</p>
+              <p className="muted">Si sales ahora, el día queda con horas incompletas en tu registro y en el reporte de RH. Si tienes un permiso, pídelo en Ausencias.</p>
+              <div className="acciones" style={{ display: 'flex', gap: 8, justifyContent: 'flex-end', marginTop: 12 }}>
+                <button className="btn btn-outline" onClick={() => setAdvertencia(null)}>Seguir trabajando</button>
+                <button className="btn rojo" onClick={() => checar(aviso, true)}>Checar salida de todos modos</button>
+              </div>
+            </div>
+          </div>
+        </div>
+      )}
       {sinSalidaDia && <div className="aviso-chk accion">⚠ El {textoDia(sinSalidaDia.fecha).toLowerCase()} no checaste tu salida. <button className="link" onClick={() => setAbierto(sinSalidaDia.fecha)}>Pedir corrección</button></div>}
       {pendientesCorr.length > 0 && <div className="aviso-chk info">⏳ Tienes {pendientesCorr.length} {pendientesCorr.length === 1 ? 'corrección' : 'correcciones'} esperando a tu jefe.</div>}
 
