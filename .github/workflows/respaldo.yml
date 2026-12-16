@@ -3,6 +3,9 @@ name: Respaldo nocturno (base de datos y archivos)
 # Cada noche (3:00 a. m. de Monterrey) guarda un respaldo CIFRADO de la base de Supabase y de sus archivos.
 # Queda como "artifact" del workflow por 90 días. El repositorio es público: por eso el respaldo se cifra con
 # BACKUP_PASSPHRASE y sin esa contraseña no sirve de nada. Configuración y cómo restaurar: docs/RESPALDOS.md
+# Trae: base completa (pg_dump), estructura en texto, TODAS las tablas en CSV (se abren en Excel), archivos de
+# Storage y un resumen con cuántos renglones tiene cada tabla. La Mac de la oficina lo baja cada noche al disco
+# duro y a Google Drive (scripts/respaldo/mac/). Si faltan los secretos, el workflow FALLA (en rojo) a propósito.
 on:
   schedule:
     - cron: '0 9 * * *'
@@ -27,8 +30,9 @@ jobs:
         id: listo
         run: |
           if [ -z "$DB_URL" ] || [ -z "$PASS" ]; then
-            echo "::warning::Faltan los secretos SUPABASE_DB_URL y/o BACKUP_PASSPHRASE. Ver docs/RESPALDOS.md. No se hizo respaldo."
+            echo "::error::Faltan los secretos SUPABASE_DB_URL y/o BACKUP_PASSPHRASE. Ver docs/RESPALDOS.md. No se hizo respaldo."
             echo "ok=false" >> "$GITHUB_OUTPUT"
+            exit 1
           else
             echo "ok=true" >> "$GITHUB_OUTPUT"
           fi
@@ -46,6 +50,29 @@ jobs:
           docker run --rm -e DB_URL -v "$PWD/respaldo:/out" postgres:17 \
             sh -c 'pg_dump "$DB_URL" --schema-only --no-owner --no-privileges --schema=public --file=/out/esquema.sql'
           ls -la respaldo
+
+      - name: Todas las tablas en CSV (se abren en Excel) y resumen
+        if: steps.listo.outputs.ok == 'true'
+        run: |
+          mkdir -p respaldo/csv
+          docker run --rm -e DB_URL -v "$PWD/respaldo:/out" postgres:17 sh -c '
+            set -e
+            psql "$DB_URL" -At -c "select tablename from pg_tables where schemaname = '"'"'public'"'"' order by 1" > /out/tablas.txt
+            echo "Respaldo BEApp $(date -u +%Y-%m-%dT%H:%MZ)" > /out/resumen.txt
+            echo "tabla,renglones" >> /out/resumen.txt
+            while read -r t; do
+              [ -z "$t" ] && continue
+              psql "$DB_URL" -q -c "\copy public.\"$t\" to '"'"'/out/csv/$t.csv'"'"' with (format csv, header true, encoding '"'"'UTF8'"'"')"
+              n=$(psql "$DB_URL" -At -c "select count(*) from public.\"$t\"")
+              echo "$t,$n" >> /out/resumen.txt
+            done < /out/tablas.txt
+          '
+          echo "Tablas: $(ls respaldo/csv | wc -l)"
+          head -5 respaldo/resumen.txt
+          # Un respaldo sin las tablas principales no sirve: falla en rojo
+          for t in projects estimations estimation_items concepts directorio; do
+            test -s "respaldo/csv/$t.csv" || { echo "::error::Falta la tabla $t en el respaldo"; exit 1; }
+          done
 
       - name: Setup Node
         if: steps.listo.outputs.ok == 'true'
