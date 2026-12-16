@@ -19,7 +19,6 @@ import { estadoDia, ESTADOS_DIA } from '../lib/reporteChecador'
 import MisAusencias from '../components/rh/Ausencias'
 import AdminAusencias from '../components/rh/AdminAusencias'
 import Aprobaciones from '../components/rh/Aprobaciones'
-import Anuncios, { anunciosSinVer } from '../components/rh/Anuncios'
 import { cargarMotivos, cargarGente, tengoEquipo } from '../lib/ausencias'
 import { Anillo } from '../components/rh/Calendarios'
 
@@ -517,7 +516,6 @@ export default function Checador() {
   const [gente, setGente] = useState([])
   const [calendario, setCalendario] = useState(null)
   const [motivos, setMotivos] = useState(null)
-  const [sinVer, setSinVer] = useState(0)
   async function cargarCalendario() {
     const { data } = await supabase.from('calendario_bea').select('*').order('fecha')
     setCalendarioBea(data || []); setCalendario(data || [])
@@ -525,9 +523,10 @@ export default function Checador() {
   async function recargarMotivos() {
     try { const m = await cargarMotivos(); setMotivosAusencia(m); setMotivos(m) } catch { setMotivosAusencia([]); setMotivos([]) }
   }
-  const contarSinVer = () => email && anunciosSinVer(email).then(setSinVer).catch(() => {})
+  // Los anuncios ahora viven en su bandeja (/anuncios)
+  useEffect(() => { if (tab === 'anuncios') navigate('/anuncios', { replace: true }) }, [tab])
   useEffect(() => { cargarCalendario(); recargarMotivos() }, [])
-  useEffect(() => { if (email) { supabase.rpc('es_admin_checador').then(({ data }) => setAdmin(!!data)); puedeVerReporteDiario().then(setVeDiario); contarSinVer() } }, [email])
+  useEffect(() => { if (email) { supabase.rpc('es_admin_checador').then(({ data }) => setAdmin(!!data)); puedeVerReporteDiario().then(setVeDiario) } }, [email])
   useEffect(() => { cargarGente().then(setGente) }, [])
 
   const nombres = useMemo(() => Object.fromEntries(gente.map(d => [d.email, d.nombre])), [gente])
@@ -539,7 +538,6 @@ export default function Checador() {
     ['perfil', esJefe || admin || veDiario ? 'Perfiles' : 'Mi perfil'],
     ['ausencias', 'Vacaciones y permisos'],
     ['cumplimiento', 'Cumplimiento'],
-    ['anuncios', <>Anuncios{sinVer > 0 && <b className="badge-nuevo">{sinVer}</b>}</>],
     ...(veDiario ? [['reporte', 'Reporte']] : []),
     ...(!admin && esJefe ? [['equipo', 'Mi equipo']] : []),
     ...(admin ? [['admin', 'Equipo']] : []),
@@ -552,7 +550,6 @@ export default function Checador() {
     else if (tab === 'equipo' && esJefe && !admin) contenido = <Aprobaciones yo={email} motivos={motivos} nombres={nombres} gente={gente} admin={false} />
     else if (tab === 'reporte' && veDiario) contenido = <ReporteChecador />
     else if (tab === 'cumplimiento') contenido = <ControlCumplimiento yo={email} />
-    else if (tab === 'anuncios') contenido = <Anuncios email={email} admin={admin} nombres={nombres} personas={personas} alCambiarVistos={contarSinVer} />
     else if (tab === 'admin' && admin) contenido = (
       <>
         <div className="subpestanas-rh principal">

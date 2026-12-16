@@ -41,6 +41,7 @@ const Comercial = lazyRecarga(() => import('./pages/Comercial'))
 const Finanzas = lazyRecarga(() => import('./pages/Finanzas'))
 const ReporteCx = lazyRecarga(() => import('./pages/ReporteCx'))
 const Ayuda = lazyRecarga(() => import('./pages/Ayuda'))
+const AnunciosBandeja = lazyRecarga(() => import('./pages/Anuncios'))
 const IndicadoresHoras = lazyRecarga(() => import('./pages/IndicadoresHoras'))
 const LeedV5 = lazyRecarga(() => import('./pages/LeedV5'))
 
@@ -112,6 +113,7 @@ export default function App() {
         <Route path="/projects/:id/aditivas/:adId/edit" element={<PrivateRoute><GuardiaProyecto><AditivaForm /></GuardiaProyecto></PrivateRoute>} />
         <Route path="/manual" element={<Navigate to="/ayuda?tab=manual" replace />} />
         <Route path="/ayuda" element={<PrivateRoute><Ayuda /></PrivateRoute>} />
+        <Route path="/anuncios" element={<PrivateRoute><AnunciosBandeja /></PrivateRoute>} />
         <Route path="*" element={<Navigate to="/" replace />} />
       </Routes>
       </Suspense>
