@@ -1992,7 +1992,7 @@ body{letter-spacing:-.005em}
 
 /* Títulos: grandes y con el punto verde de la marca */
 .page-title{font-size:30px;font-weight:600;letter-spacing:-.8px;color:var(--text)}
-.page-title .accent{color:var(--bea-verde)}
+.page-title .accent{color:var(--green)}
 .section-title{font-weight:600;letter-spacing:-.1px;color:var(--text)}
 .section-title::before{width:8px;height:8px;border-radius:0;background:var(--bea-verde)}
 .card{box-shadow:none;border-color:var(--border)}
@@ -2024,10 +2024,10 @@ body{letter-spacing:-.005em}
 .barra-lat,:root[data-theme=dark] .barra-lat{background:var(--card);border-right-color:var(--border)}
 .bl-titulo{font-weight:600;letter-spacing:1.2px}
 .bl-item{border-radius:var(--radius);font-weight:500}
-.bl-grupo .bl-icono,:root[data-theme=dark] .bl-grupo .bl-icono{color:var(--text-soft);background:transparent;border-radius:var(--radius)}
-.bl-item:hover .bl-icono{color:var(--text)}
+.barra-lat .bl-grupo .bl-icono,:root[data-theme=dark] .barra-lat .bl-grupo .bl-icono{color:var(--text-soft);background:transparent;border-radius:var(--radius)}
+.barra-lat .bl-item:hover .bl-icono{color:var(--text)}
 .bl-item.activa{background:var(--panel);color:var(--text);box-shadow:inset 3px 0 0 var(--bea-verde)}
-.bl-grupo .bl-item.activa .bl-icono,:root[data-theme=dark] .bl-grupo .bl-item.activa .bl-icono{background:transparent;color:var(--bea-verde)}
+.barra-lat .bl-grupo .bl-item.activa .bl-icono,:root[data-theme=dark] .barra-lat .bl-grupo .bl-item.activa .bl-icono{background:transparent;color:var(--green)}
 
 /* Inicio */
 .inicio{max-width:1120px;margin:0 auto;padding:32px 32px 64px;display:flex;flex-direction:column;gap:0}
