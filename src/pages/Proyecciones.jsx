@@ -1,5 +1,5 @@
 import { Fragment, useEffect, useMemo, useState } from 'react'
-import { useNavigate } from 'react-router-dom'
+import { useNavigate, useSearchParams } from 'react-router-dom'
 import { supabase } from '../lib/supabase'
 import { useAuth } from '../hooks/useAuth'
 import { fetchMyAssignments } from '../lib/directorio'
@@ -7,6 +7,7 @@ import { toast } from '../components/Toast'
 import GraficaProyecciones from '../components/GraficaProyecciones'
 import TarjetaProyeccion from '../components/TarjetaProyeccion'
 import FormProyeccion from '../components/FormProyeccion'
+import NoCobrado from '../components/NoCobrado'
 import { isReadOnlyRole } from '../lib/directorio'
 import { useVeDesempeno } from '../hooks/useVeDesempeno'
 import { fmtMoney } from '../utils/format'
@@ -37,7 +38,10 @@ export default function Proyecciones() {
   const veTodo = profile?.role === 'coordinador' || veDesempeno === true
   const hoy = mesIso(new Date())
   const [datos, setDatos] = useState(null)
-  const [tab, setTab] = useState('mes') // mes | anio | baul
+  const [params] = useSearchParams()
+  const [tab, setTab] = useState(() => (['mes', 'anio', 'baul', 'nocobrado'].includes(params.get('tab')) ? params.get('tab') : 'mes')) // mes | anio | baul | nocobrado
+  const tabPedida = params.get('tab')
+  useEffect(() => { if (['mes', 'anio', 'baul', 'nocobrado'].includes(tabPedida)) setTab(tabPedida) }, [tabPedida])
   const [mes, setMes] = useState(hoy)
   const [estado, setEstado] = useState('Todos')
   const [area, setArea] = useState('Todas')
@@ -596,8 +600,9 @@ export default function Proyecciones() {
         <button role="tab" aria-selected={tab === 'mes'} className={tab === 'mes' ? 'activa' : ''} onClick={() => setTab('mes')}>Por mes<span>qué se va a estimar y sus conceptos</span></button>
         <button role="tab" aria-selected={tab === 'anio'} className={tab === 'anio' ? 'activa' : ''} onClick={() => setTab('anio')}>Resumen 3 / 12 meses<span>general, por proyecto, área o líder de proyecto</span></button>
         <button role="tab" aria-selected={tab === 'baul'} className={tab === 'baul' ? 'activa' : ''} onClick={() => setTab('baul')}>🗂 Baúl de proyecciones<span>pasadas, versiones e historial</span></button>
+        <button role="tab" aria-selected={tab === 'nocobrado'} className={tab === 'nocobrado' ? 'activa' : ''} onClick={() => setTab('nocobrado')}>No cobrado<span>lo proyectado que no se estimó y su justificación</span></button>
       </div>
-      {tab === 'mes' ? vistaMes : tab === 'anio' ? vistaAnio : vistaBaul}
+      {tab === 'nocobrado' ? <NoCobrado email={(profile?.email || '').toLowerCase()} veTodo={veTodo} /> : tab === 'mes' ? vistaMes : tab === 'anio' ? vistaAnio : vistaBaul}
     </div>
   )
 }
