@@ -35,7 +35,7 @@ const SECCIONES = [
 ]
 const SECCION_VIDEO = { checador: 'checador', track: 'track', proyectar: 'proyecciones', revisar: 'proyecciones', desempeno: 'indicadores', admin: 'directorio' }
 
-export default function Manual() {
+export default function Manual({ embebido = false }) {
   const { profile } = useAuth()
   const secs = useSecciones(profile?.email?.toLowerCase())
   const veo = clave => !clave || ve(secs, clave) === true
@@ -48,8 +48,8 @@ export default function Manual() {
   const ir = id => e => { e.preventDefault(); document.getElementById(id)?.scrollIntoView({ behavior: 'smooth', block: 'start' }) }
 
   return (
-    <div className="main manual">
-      <h1 className="page-title">📖 Manual de BEApp</h1>
+    <div className={embebido ? 'manual' : 'main manual'}>
+      {!embebido && <h1 className="page-title">📖 Manual de BEApp</h1>}
       <p className="manual-intro">Cómo usar las secciones de BEApp que tienes. Cada tema trae un video corto con voz.</p>
       <nav className="manual-indice" aria-label="Índice del manual">
         {SECCIONES.filter(([, , c]) => veo(c)).map(([id, t]) => <a key={id} href={`#${id}`} onClick={ir(id)} className={activa === id ? 'activa' : ''}>{t}</a>)}
@@ -57,7 +57,7 @@ export default function Manual() {
 
       <section id="inicio" className="card manual-sec">
         <h2>Cómo usar este manual</h2>
-        <p>Aquí solo aparecen los temas de las secciones que tienes en tu menú. Si necesitas otra sección, pídela en <b>Help Desk</b>.</p>
+        <p>Aquí solo aparecen los temas de las secciones que tienes en tu menú. Si necesitas otra sección, pídela en la pestaña <b>Help Desk</b> de esta misma página de Ayuda.</p>
         <p className="ayuda">La app muestra pesos y dólares por separado. Los porcentajes se calculan en pesos. La 🔔 de arriba te avisa lo que tienes pendiente.</p>
       </section>
 
