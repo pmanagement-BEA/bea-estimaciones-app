@@ -61,17 +61,16 @@ export default function Login() {
       <div style={{ width: '100%', maxWidth: 380 }}>
         {/* Logo */}
         <div style={{ textAlign: 'center', marginBottom: 32 }}>
-          <div style={{ fontSize: 40, fontWeight: 800, color: 'var(--navy)', letterSpacing: 1 }}>
-            BEA
-            <span style={{ display: 'inline-block', width: 12, height: 12, background: 'var(--green)', transform: 'skewX(-15deg)', borderRadius: 2, marginLeft: 4, verticalAlign: 'middle' }} />
+          <div style={{ fontSize: 44, fontWeight: 600, color: 'var(--text)', letterSpacing: -1.4 }}>
+            BEApp<span style={{ color: 'var(--bea-verde)' }}>.</span>
           </div>
-          <div style={{ fontSize: 11, letterSpacing: 2, color: 'var(--text-muted)', textTransform: 'uppercase', marginTop: 4 }}>
-            Estimaciones de Proyectos
+          <div style={{ fontSize: 13, color: 'var(--text-muted)', marginTop: 2 }}>
+            Bioconstrucción y Energía Alternativa
           </div>
         </div>
 
         <div className="card" style={{ boxShadow: 'var(--shadow-lg)' }}>
-          <div style={{ fontSize: 18, fontWeight: 700, color: 'var(--navy)', marginBottom: 20 }}>
+          <div style={{ fontSize: 20, fontWeight: 600, letterSpacing: -.4, color: 'var(--text)', marginBottom: 20 }}>
             Iniciar sesión
           </div>
           {google && (
