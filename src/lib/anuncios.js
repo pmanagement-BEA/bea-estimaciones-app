@@ -52,3 +52,17 @@ export async function fijarAnuncio(id, fijado) {
   const { error } = await supabase.from('anuncios').update({ fijado }).eq('id', id)
   if (error) throw error
 }
+
+/** Para la campana: anuncios recibidos sin leer, del más nuevo al más viejo, con el nombre de quien lo mandó. */
+export async function anunciosNoLeidos(email) {
+  const [a, v] = await Promise.all([
+    supabase.from('anuncios').select('id, titulo, autor_email, publicado_en').order('publicado_en', { ascending: false }).limit(200),
+    supabase.from('anuncios_vistos').select('anuncio_id').eq('email', email),
+  ])
+  const vistos = new Set((v.data || []).map(x => x.anuncio_id))
+  const sin = (a.data || []).filter(x => String(x.autor_email || '').toLowerCase() !== email && !vistos.has(x.id))
+  const autores = [...new Set(sin.map(x => String(x.autor_email || '').toLowerCase()).filter(Boolean))]
+  const { data: dir } = autores.length ? await supabase.from('directorio').select('email, nombre').in('email', autores) : { data: [] }
+  const nombre = Object.fromEntries((dir || []).map(d => [d.email, d.nombre]))
+  return sin.map(x => ({ ...x, de: nombre[String(x.autor_email || '').toLowerCase()] || 'BEA' }))
+}

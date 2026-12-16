@@ -3,11 +3,13 @@ import { useLocation, useNavigate } from 'react-router-dom'
 import { cargarAvisos } from '../lib/ausencias'
 import { TEMPORADAS } from '../lib/checador'
 import { motivos } from '../lib/cumplimiento'
+import { anunciosNoLeidos } from '../lib/anuncios'
 
 /** Campana de avisos en la barra de arriba: Winter / Summer break por elegir, solicitudes que me toca aprobar como jefe directo y, para RH, las que están en curso. */
 export default function Avisos({ email }) {
   const [avisos, setAvisos] = useState(null)
   const [abierto, setAbierto] = useState(false)
+  const [anuncios, setAnuncios] = useState([])
   const navigate = useNavigate()
   const { pathname, search } = useLocation()
   const caja = useRef(null)
@@ -19,8 +21,13 @@ export default function Avisos({ email }) {
     const cargar = () => cargarAvisos(correo).then(a => vivo && setAvisos(a)).catch(() => {})
     cargar()
     const i = setInterval(cargar, 5 * 60000)
+    // Anuncios sin leer (la bandeja vive en /anuncios; aquí solo se avisa)
+    const cargarAnuncios = () => anunciosNoLeidos(correo).then(a => vivo && setAnuncios(a)).catch(() => {})
+    cargarAnuncios()
+    const j = setInterval(cargarAnuncios, 5 * 60000)
     window.addEventListener('bea:avisos', cargar)
-    return () => { vivo = false; clearInterval(i); window.removeEventListener('bea:avisos', cargar) }
+    window.addEventListener('bea:anuncios', cargarAnuncios)
+    return () => { vivo = false; clearInterval(i); clearInterval(j); window.removeEventListener('bea:avisos', cargar); window.removeEventListener('bea:anuncios', cargarAnuncios) }
   }, [correo, pathname, search])
   useEffect(() => {
     if (!abierto) return
@@ -48,18 +55,22 @@ export default function Avisos({ email }) {
   if (avisos?.sobreTope) items.push({ k: 'sobretope', rojo: true, txt: <><b>{avisos.sobreTope}</b> {avisos.sobreTope === 1 ? 'aviso' : 'avisos'} de horas sobre el tope: tu equipo metió horas a conceptos sin horas</>, ir: '/track?tab=solicitudes&ver=sobretope' })
   for (const a of avisos?.alertas || []) items.push(a)
   if (avisos?.tickets) items.push({ k: 'tickets', txt: <><b>{avisos.tickets}</b> {avisos.tickets === 1 ? 'ticket' : 'tickets'} de Help Desk por atender</>, ir: '/ayuda?tab=tickets' })
-  if (!items.length) return null
+  // Anuncios sin leer: los 3 más nuevos uno por uno, el resto agrupado
+  for (const a of anuncios.slice(0, 3)) items.push({ k: `anuncio-${a.id}`, anuncio: true, txt: <>✉ <b>{a.de}</b>: {a.titulo}</>, ir: `/anuncios?id=${a.id}` })
+  if (anuncios.length > 3) items.push({ k: 'anuncios-mas', anuncio: true, txt: <>✉ <b>{anuncios.length - 3}</b> anuncios más sin leer</>, ir: '/anuncios' })
 
   return (
     <div className="tb-avisos" ref={caja}>
       <button className={`tb-btn tb-redondo tb-campana${items.some(x => x.rojo) ? ' rojo' : ''}`} onClick={() => setAbierto(a => !a)} aria-expanded={abierto} aria-label={`${items.length} ${items.length === 1 ? 'aviso' : 'avisos'}`} title="Avisos">
-        🔔<b className="tb-num">{items.length}</b>
+        🔔{items.length > 0 && <b className="tb-num">{items.length}</b>}
       </button>
       {abierto && (
         <div className="tb-avisos-lista" role="menu">
+          {items.length === 0 && <div className="tb-avisos-vacio">Estás al día: no tienes avisos.</div>}
           {items.map(x => (
-            <button key={x.k} role="menuitem" className={x.rojo ? 'rojo' : undefined} onClick={() => { setAbierto(false); navigate(x.ir) }}>{x.txt}<span className="ir">›</span></button>
+            <button key={x.k} role="menuitem" className={x.rojo ? 'rojo' : x.anuncio ? 'anuncio' : undefined} onClick={() => { setAbierto(false); navigate(x.ir) }}>{x.txt}<span className="ir">›</span></button>
           ))}
+          <button role="menuitem" className="tb-avisos-pie" onClick={() => { setAbierto(false); navigate('/anuncios') }}>✉ Bandeja de anuncios · redactar<span className="ir">›</span></button>
         </div>
       )}
     </div>

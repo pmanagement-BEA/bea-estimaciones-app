@@ -2158,3 +2158,6 @@ body{letter-spacing:-.005em}
 .bot-pend li,.bot-lista-admin li{display:flex;gap:10px;align-items:center;justify-content:space-between;padding:6px 0;border-top:1px solid var(--border);font-size:13px}
 .bot-pend small,.bot-lista-admin small{color:var(--text-muted);font-size:11.5px}
 .bot-lista-admin li.inactiva{opacity:.5}
+.tb-avisos-lista button.anuncio{border-left:3px solid var(--bea-verde)}
+.tb-avisos-lista .tb-avisos-pie{border-top:1px solid var(--border);margin-top:4px;color:var(--text-soft);font-size:12.5px}
+.tb-avisos-vacio{padding:12px;font-size:13px;color:var(--text-muted)}

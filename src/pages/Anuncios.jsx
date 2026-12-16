@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useState } from 'react'
+import { useSearchParams } from 'react-router-dom'
 import { useAuth } from '../hooks/useAuth'
 import { supabase } from '../lib/supabase'
 import { cargarGente } from '../lib/ausencias'
@@ -85,6 +86,9 @@ export default function Anuncios() {
   const [sel, setSel] = useState(null)
   const [buscar, setBuscar] = useState('')
   const [redactar, setRedactar] = useState(null) // {} nuevo · { ...inicial } responder
+  // Desde la campana: ?id=123 abre ese anuncio
+  const [params] = useSearchParams()
+  const pedido = Number(params.get('id')) || null
 
   const cargar = () => cargarBandeja(email).then(setDatos)
   useEffect(() => {
@@ -92,6 +96,18 @@ export default function Anuncios() {
     cargar(); cargarGente().then(setGente)
     supabase.rpc('es_admin_checador').then(({ data }) => setAdmin(!!data))
   }, [email])
+
+  // Abrir el anuncio que se pidió desde la campana (y marcarlo como leído)
+  useEffect(() => {
+    if (!pedido || !datos?.anuncios) return
+    const a = datos.anuncios.find(x => x.id === pedido)
+    if (!a) return
+    setCarpeta(datos.archivados.has(a.id) ? 'archivados' : lower(a.autor_email) === email ? 'enviados' : 'recibidos')
+    setSel(a.id)
+    if (!datos.vistos.some(v => v.anuncio_id === a.id && lower(v.email) === email)) {
+      marcarLeido(a.id, email).then(() => setDatos(d => ({ ...d, vistos: [...d.vistos, { anuncio_id: a.id, email, visto_en: new Date().toISOString() }] })))
+    }
+  }, [pedido, !!datos])
 
   const nombres = useMemo(() => Object.fromEntries(gente.map(g => [lower(g.email), g.nombre])), [gente])
   const nombre = e => nombres[lower(e)] || (e ? String(e).split('@')[0] : 'BEA')
