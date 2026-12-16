@@ -15,6 +15,7 @@ import {
   H, cargarProyectos, cargarActividades, cargarRegistros, cargarHistorico, cronometroActivo,
   duracionMs, diaDe, textoH, horas, num, reloj, esIndirecto, leerDuracion, HORAS_TRACK_SEMANA,
 } from '../lib/track'
+import { revisarSobreTope } from '../lib/topes'
 
 function useAhora(ms = 1000) {
   const [t, setT] = useState(Date.now())
@@ -53,6 +54,7 @@ function Registrar({ email, proyectos, porId }) {
     if (!base && !proy) { toast('Elige un proyecto', true); return }
     let datos = base
     try { datos ||= { proyecto_id: proy.id, descripcion: desc.trim(), facturable: fact, ...(await resolverActividad(act, proy.id)) } } catch (e) { toast('No se pudo preparar la actividad: ' + e.message, true); return }
+    if (!(await revisarSobreTope(datos.concepto_id))) return
     if (activo) await detener(true)
     const { data, error } = await supabase.from('track_registros').insert({ ...datos, inicio: new Date().toISOString() }).select().single()
     if (error) { toast('No se pudo iniciar: ' + error.message, true); return }
@@ -83,6 +85,7 @@ function Registrar({ email, proyectos, porId }) {
     }
     let cols
     try { cols = await resolverActividad(act, proy.id) } catch (e) { toast('No se pudo preparar la actividad: ' + e.message, true); return }
+    if (!(await revisarSobreTope(cols.concepto_id))) return
     const { error } = await supabase.from('track_registros').insert({ proyecto_id: proy.id, descripcion: desc.trim(), facturable: fact, inicio, fin, ...cols })
     if (error) { toast('No se pudo guardar: ' + error.message, true); return }
     toast('Tiempo agregado ✓'); setDesc(''); setM(x => ({ ...x, dur: '' })); cargar()
@@ -178,6 +181,7 @@ function EditarRegistro({ r, proyectos, porId, alTerminar }) {
     const pid = proy?.id || r.proyecto_id
     let cols
     try { cols = await resolverActividad(act, pid) } catch (e) { toast('No se pudo preparar la actividad: ' + e.message, true); return }
+    if (!(await revisarSobreTope(cols.concepto_id))) return
     const { error } = await supabase.from('track_registros').update({ descripcion: desc.trim(), proyecto_id: pid, ...cols, inicio, fin, facturable: fact, updated_at: new Date().toISOString() }).eq('id', r.id)
     if (error) { toast('No se pudo guardar: ' + error.message, true); return }
     alTerminar()

@@ -153,3 +153,46 @@ export async function solicitudesPorAprobar(email) {
   const r = await Promise.all(data.map(s => apruebaHoras(s.project_id, s.solicitante)))
   return r.filter(Boolean).length
 }
+
+// ── Avisos de horas sobre el tope (modo aviso) ──
+// Antes de registrar en un concepto topado, quien no es su coordinador escribe por qué; el coordinador recibe el aviso.
+
+export async function estadoTope(conceptId) {
+  const { data, error } = await supabase.rpc('estado_tope', { p_concept: conceptId })
+  return error ? null : data
+}
+export async function avisarSobreTope(conceptId, mensaje) {
+  const { data, error } = await supabase.rpc('avisar_sobre_tope', { p_concept: conceptId, p_mensaje: mensaje })
+  if (error) throw error
+  return data
+}
+export async function enteradoSobreTope(id, respuesta) {
+  const { error } = await supabase.rpc('enterado_sobre_tope', { p_id: id, p_respuesta: respuesta || null })
+  if (error) throw error
+}
+/** Avisos visibles (míos, los de mi gente como coordinador, o todos si veo Indicadores). null si falta la migración. */
+export async function cargarAvisosSobreTope() {
+  const { data, error } = await supabase.from('avisos_sobre_tope')
+    .select('*, concepts(key, description), projects(name)').order('creado_en', { ascending: false }).limit(500)
+  if (error) return null
+  return data || []
+}
+/** Para la campana: avisos sin marcar como enterado que me toca ver como coordinador. */
+export async function avisosSobreTopePorVer(email) {
+  const { data, error } = await supabase.from('avisos_sobre_tope').select('id, project_id, email').is('visto_en', null).neq('email', email)
+  if (error || !data?.length) return 0
+  const r = await Promise.all(data.map(a => apruebaHoras(a.project_id, a.email)))
+  return r.filter(Boolean).length
+}
+
+/**
+ * Revisión antes de registrar horas en un concepto. true = adelante; false = la persona canceló.
+ * En modo aviso, si el concepto ya llegó a su tope (y no eres su coordinador ni avisaste hoy), pide el mensaje obligatorio.
+ * En modo bloqueo no pregunta: la base rechaza el registro y se piden horas desde “Pedir más horas”.
+ */
+export async function revisarSobreTope(conceptId) {
+  if (!conceptId) return true
+  const e = await estadoTope(conceptId)
+  if (!e || !e.topado || e.coordinador || e.avisado_hoy || e.modo === 'bloqueo') return true
+  return new Promise(resolve => window.dispatchEvent(new CustomEvent('bea:sobretope', { detail: { conceptId, estado: e, resolve } })))
+}

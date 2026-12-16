@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useState } from 'react'
+import { useSearchParams } from 'react-router-dom'
 import { toast } from './Toast'
-import { cargarSolicitudes, resolverSolicitud, cancelarSolicitud, apruebaHoras, ESTADOS_SOLICITUD, fmtH } from '../lib/topes'
+import { cargarSolicitudes, resolverSolicitud, cancelarSolicitud, apruebaHoras, ESTADOS_SOLICITUD, fmtH, cargarAvisosSobreTope, enteradoSobreTope } from '../lib/topes'
 import { descargarTexto } from '../lib/checador'
 
 const cuando = t => (t ? new Date(t).toLocaleString('es-MX', { timeZone: 'America/Monterrey', day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' }) : '')
@@ -52,10 +53,63 @@ function PorAprobar({ s, nombres, alResolver }) {
  * Horas extra: lo que me toca aprobar, mis solicitudes y el registro completo (quién pidió, cuánto, para qué,
  * quién decidió y cuándo). Exportable a CSV.
  */
+/** Avisos de horas sobre el tope: lo que mi gente registró en conceptos sin horas y por qué. */
+function SobreTope({ email, nombres }) {
+  const [lista, setLista] = useState(undefined)
+  const [apruebo, setApruebo] = useState({})
+  const [respuesta, setRespuesta] = useState({})
+  async function cargar() {
+    const l = await cargarAvisosSobreTope()
+    setLista(l)
+    if (!l) return
+    const pend = l.filter(a => !a.visto_en && a.email !== email)
+    const r = await Promise.all(pend.map(a => apruebaHoras(a.project_id, a.email)))
+    setApruebo(Object.fromEntries(pend.map((a, i) => [a.id, r[i]])))
+  }
+  useEffect(() => { cargar() }, [email])
+  if (lista === undefined) return <div className="vacio-chk">Cargando…</div>
+  if (lista === null) return <div className="vacio-chk">Falta correr <code>supabase/migration_2026_12_avisos_sobre_tope.sql</code>.</div>
+  async function enterado(a) {
+    try { await enteradoSobreTope(a.id, respuesta[a.id]); toast('Marcado como enterado ✓'); window.dispatchEvent(new Event('bea:avisos')); cargar() } catch (e) { toast(e.message, true) }
+  }
+  return (
+    <>
+      <p className="ayuda" style={{ marginTop: 0 }}>Cuando alguien registra horas en un concepto que ya llegó a su tope, tiene que escribir por qué y te llega este aviso. Por ahora no se bloquea el registro (modo aviso); el candado se prende desde Indicadores › Horas por concepto cuando los topes estén revisados.</p>
+      <div className="table-wrap">
+        <table className="tabla-chk">
+          <thead><tr><th>Cuándo</th><th>Quién</th><th>Proyecto · concepto</th><th className="num">Llevaba / tope</th><th>Por qué</th><th>Enterado</th></tr></thead>
+          <tbody>
+            {lista.map(a => (
+              <tr key={a.id}>
+                <td>{cuando(a.creado_en)}</td>
+                <td>{nombres[a.email] || a.email}</td>
+                <td><b>{a.concepts?.key}</b> {a.concepts?.description}<div className="sub">{a.projects?.name}</div></td>
+                <td className="num">{fmtH(+a.usadas)} / {fmtH(+a.tope)}</td>
+                <td className="sub">“{a.mensaje}”</td>
+                <td>
+                  {a.visto_en ? <span className="sub">{nombres[a.visto_por] || a.visto_por} · {cuando(a.visto_en)}{a.respuesta ? <div>“{a.respuesta}”</div> : null}</span>
+                    : apruebo[a.id] ? (
+                      <div style={{ display: 'flex', gap: 6, alignItems: 'center' }}>
+                        <input className="campo-mini" placeholder="Comentario (opcional)" value={respuesta[a.id] || ''} onChange={e => setRespuesta(r => ({ ...r, [a.id]: e.target.value }))} />
+                        <button className="btn btn-xs btn-primary" onClick={() => enterado(a)}>Enterado</button>
+                      </div>)
+                    : <span className="sub" style={{ color: 'var(--danger)' }}>Sin ver</span>}
+                </td>
+              </tr>
+            ))}
+            {lista.length === 0 && <tr><td colSpan={6} className="vacio-chk">Nadie ha registrado horas sobre el tope.</td></tr>}
+          </tbody>
+        </table>
+      </div>
+    </>
+  )
+}
+
 export default function SolicitudesHoras({ email, gente = [] }) {
   const [lista, setLista] = useState(undefined)
   const [apruebo, setApruebo] = useState({})
-  const [vista, setVista] = useState('aprobar')
+  const [params] = useSearchParams()
+  const [vista, setVista] = useState(() => (params.get('ver') === 'sobretope' ? 'sobretope' : 'aprobar'))
   const nombres = useMemo(() => Object.fromEntries(gente.map(g => [g.email, g.nombre])), [gente])
 
   async function cargar() {
@@ -66,7 +120,7 @@ export default function SolicitudesHoras({ email, gente = [] }) {
     const r = await Promise.all(pend.map(s => apruebaHoras(s.project_id, s.solicitante)))
     const m = Object.fromEntries(pend.map((s, i) => [s.id, r[i]]))
     setApruebo(m)
-    if (!Object.values(m).some(Boolean)) setVista(v => (v === 'aprobar' ? 'mias' : v))
+    if (!Object.values(m).some(Boolean)) setVista(v => (v === 'aprobar' ? 'sobretope' : v))
   }
   useEffect(() => { cargar() }, [email])
 
@@ -89,14 +143,16 @@ export default function SolicitudesHoras({ email, gente = [] }) {
         <button className={vista === 'aprobar' ? 'activo' : ''} onClick={() => setVista('aprobar')}>Por aprobar{porAprobar.length ? ` (${porAprobar.length})` : ''}</button>
         <button className={vista === 'mias' ? 'activo' : ''} onClick={() => setVista('mias')}>Mis solicitudes</button>
         <button className={vista === 'registro' ? 'activo' : ''} onClick={() => setVista('registro')}>Registro ({registro.length})</button>
+        <button className={vista === 'sobretope' ? 'activo' : ''} onClick={() => setVista('sobretope')}>Sobre el tope</button>
         <button className="btn btn-ghost btn-sm" onClick={exportar} disabled={!registro.length} style={{ marginLeft: 'auto' }}>⬇ Excel (CSV)</button>
       </div>
       <p className="ayuda" style={{ marginTop: 0 }}>Cuando un concepto llega a su tope de horas, quien lo trabaja pide más desde Registrar (botón “Pedir más horas”). Le llega al coordinador del proyecto (o a su jefe directo); al aprobar, las horas se suman al tope. Todo queda aquí y en la bitácora del proyecto.</p>
 
+      {vista === 'sobretope' && <SobreTope email={email} nombres={nombres} />}
       {vista === 'aprobar' && (porAprobar.length === 0 ? <div className="vacio-chk">No tienes solicitudes de horas por aprobar. 🎉</div>
         : porAprobar.map(s => <PorAprobar key={s.id} s={s} nombres={nombres} alResolver={cargar} />))}
 
-      {vista !== 'aprobar' && (
+      {(vista === 'mias' || vista === 'registro') && (
         <div className="table-wrap">
           <table className="tabla-chk">
             <thead><tr><th>#</th><th>Pedida</th><th>Proyecto · concepto</th>{vista === 'registro' && <th>Pidió</th>}<th className="num">Horas</th><th>Motivo</th><th>Estado</th><th>Decidió</th><th /></tr></thead>

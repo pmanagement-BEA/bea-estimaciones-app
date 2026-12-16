@@ -10,6 +10,7 @@ import TopBar from './components/TopBar'
 import BarraLateral from './components/BarraLateral'
 import Toast from './components/Toast'
 import ChecadaObligatoria from './components/ChecadaObligatoria'
+import AvisoSobreTope from './components/AvisoSobreTope'
 import GuardiaProyecto from './components/GuardiaProyecto'
 import Login from './pages/Login'
 
@@ -76,6 +77,7 @@ export default function App() {
       {session && <TopBar profile={profile} onSignOut={signOut} />}
       <Toast />
       <VersionNueva />
+      {session && <AvisoSobreTope />}
       {session && profile?.email && <ChecadaObligatoria email={profile.email.toLowerCase()} onSalir={signOut} />}
       <div className="app-cuerpo">
       {session && <BarraLateral />}
