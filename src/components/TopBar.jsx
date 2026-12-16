@@ -1,4 +1,5 @@
-import { useState } from 'react'
+import { useEffect, useState } from 'react'
+import { anunciosSinLeer } from '../lib/anuncios'
 import { aplicarTema, temaGuardado } from '../lib/tema'
 import { useLocation, useNavigate } from 'react-router-dom'
 import { seccionDe } from '../lib/secciones'
@@ -20,6 +21,18 @@ export default function TopBar({ profile, onSignOut }) {
   const ruta = pathname || '/'
   const enInicio = ruta === '/'
   const seccion = enInicio ? null : seccionDe(ruta)
+  // Anuncios sin leer (sobre junto a la campana)
+  const correo = (profile?.email || '').toLowerCase()
+  const [sinLeer, setSinLeer] = useState(0)
+  useEffect(() => {
+    if (!correo) return
+    let vivo = true
+    const contar = () => anunciosSinLeer(correo).then(n => vivo && setSinLeer(n)).catch(() => {})
+    contar()
+    const i = setInterval(contar, 5 * 60000)
+    window.addEventListener('bea:anuncios', contar)
+    return () => { vivo = false; clearInterval(i); window.removeEventListener('bea:anuncios', contar) }
+  }, [correo, ruta])
   const iniciales = (profile?.nombre || profile?.email || '?').split(/\s+/).filter(Boolean).slice(0, 2).map(x => x[0]).join('').toUpperCase()
   return (
     <header className="topbar tb">
@@ -34,6 +47,11 @@ export default function TopBar({ profile, onSignOut }) {
       {!enInicio && (
         <button className="tb-btn tb-inicio" onClick={() => navigate('/')} title="Inicio" aria-label="Ir al inicio">
           <Icono d={ICONO_INICIO} /><span>Inicio</span>
+        </button>
+      )}
+      {profile?.email && (
+        <button className={`tb-btn tb-redondo tb-campana tb-sobre${ruta === '/anuncios' ? ' activo' : ''}`} onClick={() => navigate('/anuncios')} title="Anuncios" aria-label={sinLeer ? `Anuncios: ${sinLeer} sin leer` : 'Anuncios'}>
+          ✉{sinLeer > 0 && <b className="tb-num">{sinLeer}</b>}
         </button>
       )}
       {profile?.email && <Avisos email={profile.email} />}
