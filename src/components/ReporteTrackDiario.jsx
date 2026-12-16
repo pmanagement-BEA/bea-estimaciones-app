@@ -163,7 +163,7 @@ export default function ReporteTrackDiario() {
           {vista === 'individual' && (
             <section className="card rd-sec"><h3>Todas las personas</h3><TablaPersonas personas={[...r.personas].sort((a, b) => a.area.localeCompare(b.area) || a.nombre.localeCompare(b.nombre))} /></section>
           )}
-          <p className="rd-nota">Le tocaba = 8 h en día hábil; 0 en fin de semana, festivo o con ausencia aprobada. Cuenta lo registrado en Track y en Toggl (los de Toggl llevan la etiqueta Toggl; se actualizan cuando se vuelve a cargar desde Toggl).</p>
+          <p className="rd-nota">Le tocaba = 7 h 30 en día hábil (incluye 15 min de Reporte diario; los 15 min antes y después de la comida no se registran); 0 en fin de semana, festivo o con ausencia aprobada. Cuenta lo registrado en Track y en Toggl (los de Toggl llevan la etiqueta Toggl; se actualizan cuando se vuelve a cargar desde Toggl).</p>
         </>
       )}
     </div>

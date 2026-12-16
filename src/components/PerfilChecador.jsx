@@ -6,7 +6,7 @@ import {
   cargarChecadas, rangoDelMes, resumenPeriodo, resumenDia, diasEntre, diaIso, hhmm, textoHoras, motivoAusencia, nombreDia, HORARIO,
   csvJornada, csvRegistro, descargarTexto,
 } from '../lib/checador'
-import { estadoDia, cumplimiento, ESTADOS_DIA, TOLERANCIA_MIN } from '../lib/reporteChecador'
+import { estadoDia, cumplimiento, ESTADOS_DIA } from '../lib/reporteChecador'
 
 const DIAS_SEMANA = ['Lun', 'Mar', 'Mié', 'Jue', 'Vie', 'Sáb', 'Dom']
 const pct = x => (x == null ? '—' : `${Math.round(x * 100)} %`)
@@ -89,8 +89,9 @@ export default function PerfilChecador({ yo, gente, admin, veTodos }) {
             <div className={`kpi grande ${c.pct == null ? '' : c.pct >= 0.9 ? 'ok' : c.pct >= 0.75 ? 'medio' : 'mal'}`}>
               <span className="lbl">Cumplimiento</span><b>{pct(c.pct)}</b><span className="sub">{c.cumple} de {c.habiles} días hábiles</span>
             </div>
-            <div className="kpi"><span className="lbl">Retardos</span><b>{c.retardo + c.ambos}</b><span className="sub">después de las {HORARIO.inicio} + {TOLERANCIA_MIN} min</span></div>
-            <div className="kpi"><span className="lbl">Salió antes</span><b>{c.temprana + c.ambos}</b><span className="sub">antes de las {HORARIO.fin}</span></div>
+            <div className="kpi"><span className="lbl">Retardos</span><b>{c.retardo + c.ambos}</b><span className="sub">después de las {HORARIO.entradaMax}</span></div>
+            <div className="kpi"><span className="lbl">Salió antes</span><b>{c.temprana + c.ambos}</b><span className="sub">antes de su hora de salida</span></div>
+            <div className="kpi"><span className="lbl">No checó comida</span><b>{c.sincomida}</b><span className="sub">una sola entrada en el día</span></div>
             <div className="kpi"><span className="lbl">Faltas</span><b>{c.falta}</b><span className="sub">sin checadas ni permiso</span></div>
             <div className="kpi"><span className="lbl">Horas</span><b>{textoHoras(r.ms)}</b><span className="sub">de {Math.round(r.esperadasFecha / 3600000)} h esperadas a la fecha</span></div>
           </div>
