@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useState } from 'react'
+import { useSearchParams } from 'react-router-dom'
 import { useAuth } from '../hooks/useAuth'
 import { toast } from '../components/Toast'
 import { supabase } from '../lib/supabase'
@@ -10,8 +11,8 @@ import {
 const cuando = t => new Date(t).toLocaleString('es-MX', { timeZone: 'America/Monterrey', day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' })
 
 /** Formulario para levantar un ticket. */
-function NuevoTicket({ email, onListo, onCerrar }) {
-  const [f, setF] = useState({ titulo: '', descripcion: '', categoria: 'BEApp', prioridad: 'normal' })
+function NuevoTicket({ email, onListo, onCerrar, titulo = '' }) {
+  const [f, setF] = useState({ titulo, descripcion: '', categoria: 'BEApp', prioridad: 'normal' })
   const [archivo, setArchivo] = useState(null)
   const [guardando, setGuardando] = useState(false)
   async function guardar() {
@@ -130,7 +131,10 @@ export default function HelpDesk({ embebido = false }) {
   const [vista, setVista] = useState('mios')
   const [filtro, setFiltro] = useState('activos')
   const [abierto, setAbierto] = useState(null)
-  const [nuevo, setNuevo] = useState(false)
+  // Desde el bot de Ayuda: ?pedir=texto abre el formulario con la pregunta ya escrita
+  const [params, setParams] = useSearchParams()
+  const pedir = params.get('pedir') || ''
+  const [nuevo, setNuevo] = useState(!!pedir)
 
   const cargar = () => cargarTickets().then(setTickets)
   useEffect(() => { cargar(); categoriasQueAtiendo().then(c => { setCats(c); if (c.length) setVista('atender') }); supabase.from('directorio').select('email, nombre, activo').then(({ data }) => setGente(data || [])) }, [])
@@ -178,7 +182,7 @@ export default function HelpDesk({ embebido = false }) {
         </ul>
         {sel && <DetalleTicket key={sel.id} t={sel} email={email} atiendo={cats.includes(sel.categoria)} nombres={nombres} gente={gente} onCambio={() => { cargar(); window.dispatchEvent(new Event('bea:avisos')) }} onCerrar={() => setAbierto(null)} />}
       </div>
-      {nuevo && <NuevoTicket email={email} onCerrar={() => setNuevo(false)} onListo={t => { setNuevo(false); cargar(); setVista('mios'); setAbierto(t.id) }} />}
+      {nuevo && <NuevoTicket email={email} titulo={pedir} onCerrar={() => { setNuevo(false); if (pedir) { params.delete('pedir'); setParams(params, { replace: true }) } }} onListo={t => { setNuevo(false); cargar(); setVista('mios'); setAbierto(t.id) }} />}
     </div>
   )
 }

@@ -3,10 +3,11 @@ import { useAuth } from '../hooks/useAuth'
 import { useSecciones, ve } from '../hooks/useSecciones'
 import Manual from './Manual'
 import HelpDesk from './HelpDesk'
+import BotAyuda from '../components/BotAyuda'
 
 // Ayuda: el Manual (cómo usar la app) y el Help Desk (pedir ayuda a una persona) en un solo lugar.
 // Se entra desde el botón AYUDA de la barra superior; ya no es una sección del menú.
-const PESTANAS = [['manual', 'Manual', 'cómo usar la app y videos'], ['tickets', 'Help Desk', 'pide ayuda a sistemas, RH o administración']]
+const PESTANAS = [['bot', 'Pregúntale a BEApp', 'respuestas al instante'], ['manual', 'Manual', 'cómo usar la app y videos'], ['tickets', 'Help Desk', 'pide ayuda a sistemas, RH o administración']]
 
 export default function Ayuda() {
   const { profile } = useAuth()
@@ -25,7 +26,7 @@ export default function Ayuda() {
           </div>
         ))}
       </div>
-      {tab === 'manual' ? <Manual embebido /> : <HelpDesk embebido />}
+      {tab === 'bot' ? <BotAyuda /> : tab === 'manual' ? <Manual embebido /> : <HelpDesk embebido />}
     </div>
   )
 }
