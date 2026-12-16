@@ -365,6 +365,10 @@ input[type="checkbox"]{width:16px;height:16px;cursor:pointer;accent-color:var(--
 .filtros-proy{display:flex;gap:10px;flex-wrap:wrap;align-items:center;padding:10px 14px}
 .filtros-proy label{font-size:12px;display:flex;gap:6px;align-items:center}
 .selector-mes{display:flex;gap:8px;align-items:center;flex-wrap:wrap;margin-bottom:12px}
+/* Solicitudes de horas extra */
+.hc-grupo{display:inline-flex;gap:6px;align-items:center;flex-wrap:wrap}
+.campo-mini{display:inline-flex;flex-direction:column;font-size:11px;color:var(--text-muted);margin-right:4px}
+.campo-mini input{width:70px;font:inherit;font-size:13px;padding:4px 6px;border:1px solid var(--border);border-radius:6px;background:var(--card);color:var(--text)}
 /* Indicadores › Horas por concepto */
 .hpc-filtros{align-items:center;flex-wrap:wrap}
 .hpc-filtros select,.hpc-filtros input:not([type=checkbox]){font:inherit;font-size:13px;padding:5px 8px;border:1px solid var(--border);border-radius:8px;background:var(--card);color:var(--text)}

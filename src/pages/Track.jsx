@@ -10,6 +10,7 @@ import { mesIso, sumarMeses, textoMes } from '../lib/proyecciones'
 import { sinAcentos, BuscadorProyecto, useOpciones, SelectorActividad, juntar, resolverActividad } from '../components/TrackCampos'
 import CalendarioTrack from '../components/CalendarioTrack'
 import AccionesConceptoTrack from '../components/AccionesConceptoTrack'
+import SolicitudesHoras from '../components/SolicitudesHoras'
 import {
   H, cargarProyectos, cargarActividades, cargarRegistros, cargarHistorico, cronometroActivo,
   duracionMs, diaDe, textoH, horas, num, reloj, esIndirecto, leerDuracion,
@@ -434,6 +435,7 @@ export default function Track() {
     ['semana', 'Mi semana', 'horas por proyecto y día'],
     ['reportes', 'Reportes', verTodo ? 'equipo, proyectos y áreas' : 'mis horas'],
     ['proyectos', 'Proyectos', 'estimado contra real'],
+    ['solicitudes', 'Horas extra', 'pedir y aprobar más horas'],
     ...(veDiario ? [['diario', 'Reporte diario', 'horas del equipo por día']] : []),
   ]
   let contenido = <div className="vacio-chk">Cargando…</div>
@@ -442,6 +444,7 @@ export default function Track() {
     else if (tab === 'reportes') contenido = <Reportes email={email} verTodo={verTodo} porId={porId} gente={gente} />
     else if (tab === 'proyectos') contenido = <Catalogo proyectos={proyectos} />
     else if (tab === 'diario' && veDiario) contenido = <ReporteTrackDiario />
+    else if (tab === 'solicitudes') contenido = <SolicitudesHoras email={email} gente={gente} />
     else contenido = <Registrar email={email} proyectos={proyectos} porId={porId} />
   }
   return (

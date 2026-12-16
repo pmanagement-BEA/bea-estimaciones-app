@@ -100,3 +100,56 @@ export function semaforo(h) {
   return h.topado || r >= 1 ? 'mal' : r >= 0.8 ? 'medio' : 'ok'
 }
 export const fmtH = n => (n == null ? '—' : `${Math.round(n * 10) / 10} h`)
+
+// ── Modo del candado y solicitudes de horas extra ──
+// 'aviso': el concepto topado se marca pero deja registrar (queda constancia); 'bloqueo': no deja hasta que se aprueben horas.
+
+export async function modoCandado() {
+  const { data, error } = await supabase.from('app_config').select('valor, actualizado_por, actualizado_en').eq('clave', 'candado_horas').maybeSingle()
+  return error ? null : data || { valor: 'bloqueo' }
+}
+export async function cambiarModoCandado(modo) {
+  const { error } = await supabase.rpc('modo_candado', { p_modo: modo })
+  if (error) throw error
+}
+
+export const ESTADOS_SOLICITUD = { pendiente: 'Pendiente', aprobada: 'Aprobada', rechazada: 'Rechazada', cancelada: 'Cancelada' }
+
+export async function solicitarHoras(conceptId, horas, motivo) {
+  const { data, error } = await supabase.rpc('solicitar_horas', { p_concept: conceptId, p_horas: +horas, p_motivo: motivo })
+  if (error) throw error
+  return data
+}
+export async function resolverSolicitud(id, aprobar, horas, comentario) {
+  const { error } = await supabase.rpc('resolver_solicitud_horas', { p_id: id, p_aprobar: aprobar, p_horas: horas === '' || horas == null ? null : +horas, p_comentario: comentario || '' })
+  if (error) throw error
+}
+export async function cancelarSolicitud(id) {
+  const { error } = await supabase.rpc('cancelar_solicitud_horas', { p_id: id })
+  if (error) throw error
+}
+
+/** Solicitudes visibles (mías, las que apruebo, o todas si veo Indicadores) con su concepto y proyecto. null si falta la migración. */
+export async function cargarSolicitudes() {
+  const { data, error } = await supabase.from('solicitudes_horas')
+    .select('*, concepts(key, description), projects(name)').order('creado_en', { ascending: false }).limit(500)
+  if (error) return null
+  return data || []
+}
+/** Mi solicitud pendiente de un concepto (para Track). */
+export async function miPendiente(conceptId, email) {
+  const { data, error } = await supabase.from('solicitudes_horas').select('*').eq('concept_id', conceptId).eq('solicitante', email).eq('estado', 'pendiente').maybeSingle()
+  return error ? null : data
+}
+/** ¿Apruebo esta solicitud? */
+export async function apruebaHoras(projectId, solicitante) {
+  const { data, error } = await supabase.rpc('aprueba_horas', { p_project: projectId, p_solicitante: solicitante })
+  return !error && !!data
+}
+/** Para la campana: solicitudes pendientes que me toca aprobar. */
+export async function solicitudesPorAprobar(email) {
+  const { data, error } = await supabase.from('solicitudes_horas').select('id, project_id, solicitante').eq('estado', 'pendiente').neq('solicitante', email)
+  if (error || !data?.length) return 0
+  const r = await Promise.all(data.map(s => apruebaHoras(s.project_id, s.solicitante)))
+  return r.filter(Boolean).length
+}

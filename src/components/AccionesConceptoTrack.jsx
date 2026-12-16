@@ -4,7 +4,7 @@ import { useAuth } from '../hooks/useAuth'
 import { fmtMoney } from '../utils/format'
 import { textoMes } from '../lib/proyecciones'
 import { estadoConcepto, agregarAProyecciones, marcarCompletoEnBorrador } from '../lib/trackConcepto'
-import { cargarHorasConceptos, fmtH, semaforo } from '../lib/topes'
+import { cargarHorasConceptos, fmtH, semaforo, miPendiente, solicitarHoras, modoCandado } from '../lib/topes'
 
 /**
  * Al elegir un concepto del contrato en Track: cómo va (¿cobrado? ¿proyectado? ¿en el borrador?)
@@ -16,6 +16,11 @@ export default function AccionesConceptoTrack({ projectId, conceptId, onCambio }
   const [ocupado, setOcupado] = useState(false)
   const [version, setVersion] = useState(0)
   const [horas, setHoras] = useState(null)
+  const [pendiente, setPendiente] = useState(null)
+  const [modo, setModo] = useState(null)
+  const [pidiendo, setPidiendo] = useState(false)
+  const [pedido, setPedido] = useState({ horas: '', motivo: '' })
+  const email = (profile?.email || '').toLowerCase()
 
   useEffect(() => {
     setSt(undefined); setHoras(null)
@@ -28,7 +33,11 @@ export default function AccionesConceptoTrack({ projectId, conceptId, onCambio }
   useEffect(() => {
     if (!projectId || !conceptId) return
     let vivo = true
-    const leer = () => cargarHorasConceptos(projectId).then(m => vivo && setHoras(m?.[conceptId] || null)).catch(() => {})
+    const leer = () => {
+      cargarHorasConceptos(projectId).then(m => vivo && setHoras(m?.[conceptId] || null)).catch(() => {})
+      if (email) miPendiente(conceptId, email).then(x => vivo && setPendiente(x))
+      modoCandado().then(x => vivo && setModo(x?.valor || null))
+    }
     leer()
     const i = setInterval(leer, 60000)
     return () => { vivo = false; clearInterval(i) }
@@ -49,8 +58,13 @@ export default function AccionesConceptoTrack({ projectId, conceptId, onCambio }
     <div className="acc-concepto-trk">
       <span className="txt"><b>{st.concept.key}</b> {st.concept.description}</span>
       {horas && (horas.tope > 0 ? (
-        <span className={`hc-chip ${semaforo(horas)}`} title={`${fmtH(horas.usadas)} usadas de ${fmtH(horas.tope)} (Toggl + Track)`}>
-          {horas.topado ? '🔒 En su tope: pide al coordinador que lo libere' : <>⏱ Le quedan <b>{fmtH(Math.max(0, horas.restantes))}</b> de {fmtH(horas.tope)}</>}
+        <span className="hc-grupo">
+          <span className={`hc-chip ${semaforo(horas)}`} title={`${fmtH(horas.usadas)} usadas de ${fmtH(horas.tope)} (Toggl + Track)`}>
+            {horas.topado ? <>🔒 En su tope ({fmtH(horas.usadas)} de {fmtH(horas.tope)}){modo === 'aviso' ? ' · puedes registrar, pero pide autorización' : ''}</> : <>⏱ Le quedan <b>{fmtH(Math.max(0, horas.restantes))}</b> de {fmtH(horas.tope)}</>}
+          </span>
+          {pendiente
+            ? <span className="hc-chip" title={pendiente.motivo}>⏳ Pediste {fmtH(+pendiente.horas)} · esperando a tu coordinador</span>
+            : (horas.topado || semaforo(horas) === 'medio') && <button className="btn btn-outline btn-sm" type="button" onClick={() => setPidiendo(true)}>Pedir más horas</button>}
         </span>
       ) : (
         <span className="hc-chip" title="Este concepto todavía no tiene tope de horas (falta su presupuesto en el RC-OP-43)">⏱ Lleva {fmtH(horas.usadas)} · sin tope</span>
@@ -76,6 +90,26 @@ export default function AccionesConceptoTrack({ projectId, conceptId, onCambio }
             </button>
           )}
         </span>
+      )}
+      {pidiendo && (
+        <div className="modal-overlay show" onClick={e => e.target === e.currentTarget && setPidiendo(false)}>
+          <div className="modal-rh" role="dialog" aria-label="Pedir más horas" style={{ textAlign: 'left' }}>
+            <header><h2>Pedir más horas · {st.concept.key}</h2><button className="cerrar" onClick={() => setPidiendo(false)} aria-label="Cerrar">✕</button></header>
+            <div className="cuerpo">
+              <p className="sub" style={{ marginTop: 0 }}>Lleva {fmtH(horas?.usadas)} de {fmtH(horas?.tope)}. Le llega al coordinador del proyecto (o a tu jefe directo) para aprobarlo; queda registrado.</p>
+              <label className="campo">¿Cuántas horas más necesitas?<input type="number" min="0.5" step="0.5" value={pedido.horas} onChange={e => setPedido(p => ({ ...p, horas: e.target.value }))} placeholder="Ej. 6" autoFocus /></label>
+              <label className="campo">¿Para qué? (obligatorio)<textarea rows={3} maxLength={500} value={pedido.motivo} onChange={e => setPedido(p => ({ ...p, motivo: e.target.value }))} placeholder="Ej. El cliente pidió una segunda revisión del OPR" /></label>
+            </div>
+            <footer>
+              <button className="btn btn-outline btn-sm" onClick={() => setPidiendo(false)} disabled={ocupado}>Cancelar</button>
+              <button className="btn btn-primary btn-sm" disabled={ocupado || !(+pedido.horas > 0) || !pedido.motivo.trim()} onClick={async () => {
+                setOcupado(true)
+                try { await solicitarHoras(conceptId, pedido.horas, pedido.motivo.trim()); toast('Solicitud enviada ✓ Le llegó a tu coordinador'); setPidiendo(false); setPedido({ horas: '', motivo: '' }); setVersion(v => v + 1); window.dispatchEvent(new Event('bea:avisos')) } catch (e) { toast(e.message, true) }
+                setOcupado(false)
+              }}>Enviar solicitud</button>
+            </footer>
+          </div>
+        </div>
       )}
     </div>
   )
