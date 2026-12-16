@@ -13,11 +13,15 @@ export const HORARIO = {
 const minHM = hm => { const [h, m] = hm.split(':').map(Number); return h * 60 + m }
 /** Minuto del día (hora de Monterrey) de un instante. */
 export const minutosDelDia = (t = Date.now()) => { const [h, m] = new Intl.DateTimeFormat('en-GB', { timeZone: 'America/Monterrey', hour: '2-digit', minute: '2-digit', hourCycle: 'h23' }).format(new Date(t)).split(':').map(Number); return h * 60 + m }
-/** Hora de salida que le toca según su primera entrada: entrada (no antes de las 08:00) + 8 h + 1 h 15 min de comida. */
+/**
+ * Hora de salida que le toca según su primera entrada: entrada (no antes de las 08:00) + 8 h + 1 h 15 min de comida.
+ * Si entra durante la comida, cuenta desde las 15:00; si entra después de la comida, entrada + 8 h (ya no hay comida).
+ */
 export function salidaEsperada(entrada) {
   if (!entrada) return null
   const m = minutosDelDia(entrada)
-  const sale = Math.max(m, minHM(HORARIO.inicio)) + HORARIO.horas * 60 + (minHM(HORARIO.regreso) - minHM(HORARIO.comida))
+  const comida = minHM(HORARIO.comida), regreso = minHM(HORARIO.regreso), jornada = HORARIO.horas * 60
+  const sale = m <= comida ? Math.max(m, minHM(HORARIO.inicio)) + jornada + (regreso - comida) : Math.max(m, regreso) + jornada
   return new Date(new Date(entrada).getTime() + (sale - m) * 60000)
 }
 /** ¿Esta salida es la de comida? Primera salida del día, entre 13:00 y la hora de regreso. */

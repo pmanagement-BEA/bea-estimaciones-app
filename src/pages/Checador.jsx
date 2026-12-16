@@ -226,7 +226,7 @@ function MiChecador({ email, nombre, nombrePorEmail, irA }) {
         </div>
       </section>
 
-      <div className="mensaje-hoy" aria-live="polite">{mensaje}</div>
+      <div className="mensaje-hoy" aria-live="polite">{mensaje.replace(/\.\.$/, '.')}</div>
       {advertencia && (
         <div className="modal-overlay show" role="presentation" onClick={e => e.target === e.currentTarget && setAdvertencia(null)}>
           <div className="modal-rh" role="alertdialog" aria-modal="true" aria-labelledby="titulo-adv-salida">
