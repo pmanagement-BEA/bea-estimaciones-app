@@ -108,7 +108,7 @@ export default function IndicadoresHoras() {
         <>
           <div className="kpis-proy">
             <div className="stat-box"><div className="stat-label">Conceptos con tope</div><div className="stat-value">{k.conTope.toLocaleString('es-MX')}</div><div className="stat-sub">{soloActivos ? 'proyectos activos' : 'todos los proyectos'}</div></div>
-            <div className="stat-box"><div className="stat-label">Topados</div><div className="stat-value" style={{ color: k.topados ? 'var(--danger)' : undefined }}>{k.topados}</div><div className="stat-sub">Track ya no deja registrar · el coordinador los libera</div></div>
+            <div className="stat-box"><div className="stat-label">Topados</div><div className="stat-value" style={{ color: k.topados ? 'var(--danger)' : undefined }}>{k.topados}</div><div className="stat-sub">{modo?.valor === 'bloqueo' ? 'Track ya no deja registrar · se piden más horas' : 'en modo aviso: se registra, pero hay que pedir autorización'}</div></div>
             <div className="stat-box"><div className="stat-label">Por topar (80–99 %)</div><div className="stat-value" style={{ color: k.cerca ? '#B45309' : undefined }}>{k.cerca}</div><div className="stat-sub">conceptos cerca de su tope</div></div>
             <div className="stat-box"><div className="stat-label">Horas usadas</div><div className="stat-value">{fmtH(k.usadas)}</div><div className="stat-sub">de {fmtH(k.tope)} de tope · {pctTxt(k.tope ? k.usadas / k.tope : null)}</div></div>
           </div>
