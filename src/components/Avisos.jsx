@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from 'react'
 import { useLocation, useNavigate } from 'react-router-dom'
 import { cargarAvisos } from '../lib/ausencias'
 import { TEMPORADAS } from '../lib/checador'
+import { motivos } from '../lib/cumplimiento'
 
 /** Campana de avisos en la barra de arriba: Winter / Summer break por elegir, solicitudes que me toca aprobar como jefe directo y, para RH, las que están en curso. */
 export default function Avisos({ email }) {
@@ -29,6 +30,10 @@ export default function Avisos({ email }) {
   }, [abierto])
 
   const items = []
+  // Incumplimiento del día hábil anterior: en rojo, primero
+  const cu = avisos?.cumplimiento
+  if (cu?.mio) items.push({ k: 'cumpli-mio', rojo: true, txt: <>El <b>{cu.texto}</b> no cumpliste: {motivos(cu.mio).join(' · ')}. Tu jefe ya está enterado.</>, ir: '/checador?tab=cumplimiento' })
+  if (cu?.equipo?.length) items.push({ k: 'cumpli-equipo', rojo: true, txt: <><b>{cu.equipo.length}</b> de tu equipo no {cu.equipo.length === 1 ? 'cumplió' : 'cumplieron'} el {cu.texto}: {cu.equipo.map(r => (r.nombre || r.email).split(' ')[0]).join(', ')}</>, ir: '/checador?tab=cumplimiento' })
   for (const t of avisos?.porElegir || []) {
     items.push({ k: t.clave, txt: <>{TEMPORADAS[t.tipo]?.icono} Elige tu <b>{t.nombre}</b>{t.opciones.length > 1 ? ` (${t.opciones.length} opciones)` : ''}</>, ir: '/checador?tab=ausencias' })
   }
@@ -42,13 +47,13 @@ export default function Avisos({ email }) {
 
   return (
     <div className="tb-avisos" ref={caja}>
-      <button className="tb-btn tb-redondo tb-campana" onClick={() => setAbierto(a => !a)} aria-expanded={abierto} aria-label={`${items.length} ${items.length === 1 ? 'aviso' : 'avisos'}`} title="Avisos">
+      <button className={`tb-btn tb-redondo tb-campana${items.some(x => x.rojo) ? ' rojo' : ''}`} onClick={() => setAbierto(a => !a)} aria-expanded={abierto} aria-label={`${items.length} ${items.length === 1 ? 'aviso' : 'avisos'}`} title="Avisos">
         🔔<b className="tb-num">{items.length}</b>
       </button>
       {abierto && (
         <div className="tb-avisos-lista" role="menu">
           {items.map(x => (
-            <button key={x.k} role="menuitem" onClick={() => { setAbierto(false); navigate(x.ir) }}>{x.txt}<span className="ir">›</span></button>
+            <button key={x.k} role="menuitem" className={x.rojo ? 'rojo' : undefined} onClick={() => { setAbierto(false); navigate(x.ir) }}>{x.txt}<span className="ir">›</span></button>
           ))}
         </div>
       )}

@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useState } from 'react'
+import ControlCumplimiento from '../components/ControlCumplimiento'
 import ReporteChecador from '../components/ReporteChecador'
 import { puedeVerReporteDiario } from '../lib/reporteDiario'
 import { useNavigate, useSearchParams } from 'react-router-dom'
@@ -537,6 +538,7 @@ export default function Checador() {
     ['mio', 'Hoy'],
     ['perfil', esJefe || admin || veDiario ? 'Perfiles' : 'Mi perfil'],
     ['ausencias', 'Vacaciones y permisos'],
+    ['cumplimiento', 'Cumplimiento'],
     ['anuncios', <>Anuncios{sinVer > 0 && <b className="badge-nuevo">{sinVer}</b>}</>],
     ...(veDiario ? [['reporte', 'Reporte']] : []),
     ...(!admin && esJefe ? [['equipo', 'Mi equipo']] : []),
@@ -549,6 +551,7 @@ export default function Checador() {
     else if (tab === 'ausencias') contenido = <MisAusencias email={email} motivos={motivos} nombres={nombres} gente={gente} />
     else if (tab === 'equipo' && esJefe && !admin) contenido = <Aprobaciones yo={email} motivos={motivos} nombres={nombres} gente={gente} admin={false} />
     else if (tab === 'reporte' && veDiario) contenido = <ReporteChecador />
+    else if (tab === 'cumplimiento') contenido = <ControlCumplimiento yo={email} />
     else if (tab === 'anuncios') contenido = <Anuncios email={email} admin={admin} nombres={nombres} personas={personas} alCambiarVistos={contarSinVer} />
     else if (tab === 'admin' && admin) contenido = (
       <>
