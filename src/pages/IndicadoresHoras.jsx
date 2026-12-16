@@ -4,6 +4,9 @@ import { supabase } from '../lib/supabase'
 import PestanasIndicadores from '../components/PestanasIndicadores'
 import { disciplineArea } from '../utils/calculations'
 import { descargarTexto } from '../lib/checador'
+import { useAuth } from '../hooks/useAuth'
+import { modoCandado, cambiarModoCandado } from '../lib/topes'
+import { toast } from '../components/Toast'
 
 const fmtH = n => (n == null ? '—' : `${(Math.round(n * 10) / 10).toLocaleString('es-MX')} h`)
 const pctTxt = x => (x == null ? '—' : `${Math.round(x * 100)} %`)
@@ -22,6 +25,15 @@ export default function IndicadoresHoras() {
   const [vista, setVista] = useState('atencion')
   const [soloActivos, setSoloActivos] = useState(true)
   const [abiertos, setAbiertos] = useState(new Set())
+  const { profile } = useAuth()
+  const esCoord = profile?.role === 'coordinador'
+  const [modo, setModo] = useState(null)
+  useEffect(() => { modoCandado().then(setModo) }, [])
+  async function cambiar(m) {
+    const txt = m === 'bloqueo' ? 'Track ya NO dejará registrar horas en conceptos topados hasta que el coordinador apruebe más. ¿Prender el bloqueo?' : 'Track dejará registrar en conceptos topados (queda constancia y se pide autorización). ¿Pasar a modo aviso?'
+    if (!window.confirm(txt)) return
+    try { await cambiarModoCandado(m); setModo(await modoCandado()); toast(m === 'bloqueo' ? 'Candado en bloqueo ✓' : 'Candado en modo aviso ✓') } catch (e) { toast(e.message, true) }
+  }
 
   useEffect(() => {
     supabase.rpc('horas_conceptos_todos').then(({ data, error: e }) => {
@@ -75,6 +87,21 @@ export default function IndicadoresHoras() {
         <button className="btn btn-outline" onClick={exportar} disabled={!proyectos.length}>⬇ Excel (CSV)</button>
       </div>
       <PestanasIndicadores />
+      {modo && (
+        <div className={`ix-cierre ${modo.valor === 'bloqueo' ? 'cerrado' : 'urgente'}`}>
+          <span className="reloj" aria-hidden="true">{modo.valor === 'bloqueo' ? '🔒' : '⚠️'}</span>
+          <div>
+            <b>{modo.valor === 'bloqueo' ? 'Candado en bloqueo: Track no deja registrar en conceptos topados' : 'Candado en modo aviso: Track marca los conceptos topados pero deja registrar'}</b>
+            <span className="sub">Quien necesita más horas las pide en Track › Horas extra y las aprueba el coordinador del proyecto. {modo.actualizado_por ? `Último cambio: ${modo.actualizado_por}${modo.actualizado_en ? ' · ' + new Date(modo.actualizado_en).toLocaleString('es-MX', { timeZone: 'America/Monterrey', day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' }) : ''}` : ''}</span>
+          </div>
+          <span className="acciones">
+            <button className="btn btn-outline btn-sm" onClick={() => navigate('/track?tab=solicitudes')}>Solicitudes de horas</button>
+            {esCoord && (modo.valor === 'bloqueo'
+              ? <button className="btn btn-outline btn-sm" onClick={() => cambiar('aviso')}>Pasar a modo aviso</button>
+              : <button className="btn btn-primary btn-sm" onClick={() => cambiar('bloqueo')}>Prender bloqueo</button>)}
+          </span>
+        </div>
+      )}
 
       {error && <div className="dsp-error">{error}</div>}
       {!filas ? <div className="spinner" /> : (
