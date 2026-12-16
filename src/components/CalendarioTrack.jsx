@@ -3,6 +3,7 @@ import { supabase } from '../lib/supabase'
 import { toast } from './Toast'
 import { diaIso, hhmm, aInstante, lunesDe, sumarDias, cargarChecadas } from '../lib/checador'
 import { cargarRegistros, duracionMs, diaDe, textoH, H, HORAS_TRACK_SEMANA } from '../lib/track'
+import { revisarSobreTope } from '../lib/topes'
 import { BuscadorProyecto, useOpciones, SelectorActividad, juntar, resolverActividad } from './TrackCampos'
 import AccionesConceptoTrack from './AccionesConceptoTrack'
 
@@ -63,6 +64,7 @@ function FormRegistro({ datos, proyectos, porId, alCerrar, alGuardar }) {
     if (fin <= inicio) { toast('La hora final debe ser después de la inicial', true); return }
     let cols
     try { cols = await resolverActividad(act, proy.id) } catch (e) { toast('No se pudo preparar la actividad: ' + e.message, true); return }
+    if (!(await revisarSobreTope(cols.concepto_id))) return
     const fila = { descripcion: desc.trim(), proyecto_id: proy.id, facturable: fact, inicio, fin, ...cols }
     const { error } = r
       ? await supabase.from('track_registros').update({ ...fila, updated_at: new Date().toISOString() }).eq('id', r.id)
