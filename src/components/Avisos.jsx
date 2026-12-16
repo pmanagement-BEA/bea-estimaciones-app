@@ -33,6 +33,9 @@ export default function Avisos({ email }) {
   // Incumplimiento del día hábil anterior: en rojo, primero
   const cu = avisos?.cumplimiento
   if (cu?.mio) items.push({ k: 'cumpli-mio', rojo: true, txt: <>El <b>{cu.texto}</b> no cumpliste: {motivos(cu.mio).join(' · ')}. Tu jefe ya está enterado.</>, ir: '/checador?tab=cumplimiento' })
+  const nc = avisos?.noCobrado
+  if (nc?.mios) items.push({ k: 'nocobrado-mio', rojo: true, txt: <><b>{nc.mios}</b> {nc.mios === 1 ? 'concepto que proyectaste no se cobró' : 'conceptos que proyectaste no se cobraron'}: justifica por qué</>, ir: '/proyecciones?tab=nocobrado' })
+  if (nc?.equipo) items.push({ k: 'nocobrado-equipo', rojo: nc.equipoSinJustificar > 0, txt: <><b>{nc.equipo}</b> {nc.equipo === 1 ? 'concepto proyectado por tu equipo no se cobró' : 'conceptos proyectados por tu equipo no se cobraron'}{nc.equipoSinJustificar ? ` (${nc.equipoSinJustificar} sin justificar)` : ''}</>, ir: '/proyecciones?tab=nocobrado' })
   if (cu?.equipo?.length) items.push({ k: 'cumpli-equipo', rojo: true, txt: <><b>{cu.equipo.length}</b> de tu equipo no {cu.equipo.length === 1 ? 'cumplió' : 'cumplieron'} el {cu.texto}: {cu.equipo.map(r => (r.nombre || r.email).split(' ')[0]).join(', ')}</>, ir: '/checador?tab=cumplimiento' })
   for (const t of avisos?.porElegir || []) {
     items.push({ k: t.clave, txt: <>{TEMPORADAS[t.tipo]?.icono} Elige tu <b>{t.nombre}</b>{t.opciones.length > 1 ? ` (${t.opciones.length} opciones)` : ''}</>, ir: '/checador?tab=ausencias' })
