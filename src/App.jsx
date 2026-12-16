@@ -41,6 +41,7 @@ const Finanzas = lazyRecarga(() => import('./pages/Finanzas'))
 const ReporteCx = lazyRecarga(() => import('./pages/ReporteCx'))
 const Manual = lazyRecarga(() => import('./pages/Manual'))
 const HelpDesk = lazyRecarga(() => import('./pages/HelpDesk'))
+const IndicadoresHoras = lazyRecarga(() => import('./pages/IndicadoresHoras'))
 const LeedV5 = lazyRecarga(() => import('./pages/LeedV5'))
 
 function PrivateRoute({ children }) {
@@ -98,6 +99,7 @@ export default function App() {
         <Route path="/indicadores" element={<PrivateRoute><Indicadores /></PrivateRoute>} />
         <Route path="/indicadores/individuales" element={<PrivateRoute><IndicadoresIndividuales /></PrivateRoute>} />
         <Route path="/indicadores/presentacion" element={<PrivateRoute><IndicadoresPresentacion /></PrivateRoute>} />
+        <Route path="/indicadores/horas" element={<PrivateRoute><IndicadoresHoras /></PrivateRoute>} />
         <Route path="/cobranza" element={<PrivateRoute><Cobranza /></PrivateRoute>} />
         <Route path="/comercial" element={<PrivateRoute><Comercial /></PrivateRoute>} />
         <Route path="/finanzas" element={<PrivateRoute><Finanzas /></PrivateRoute>} />
