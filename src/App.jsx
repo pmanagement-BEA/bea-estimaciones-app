@@ -39,8 +39,7 @@ const Cobranza = lazyRecarga(() => import('./pages/Cobranza'))
 const Comercial = lazyRecarga(() => import('./pages/Comercial'))
 const Finanzas = lazyRecarga(() => import('./pages/Finanzas'))
 const ReporteCx = lazyRecarga(() => import('./pages/ReporteCx'))
-const Manual = lazyRecarga(() => import('./pages/Manual'))
-const HelpDesk = lazyRecarga(() => import('./pages/HelpDesk'))
+const Ayuda = lazyRecarga(() => import('./pages/Ayuda'))
 const IndicadoresHoras = lazyRecarga(() => import('./pages/IndicadoresHoras'))
 const LeedV5 = lazyRecarga(() => import('./pages/LeedV5'))
 
@@ -109,8 +108,8 @@ export default function App() {
         <Route path="/projects/:id/aditivas" element={<PrivateRoute><GuardiaProyecto><Aditivas /></GuardiaProyecto></PrivateRoute>} />
         <Route path="/projects/:id/aditivas/new" element={<PrivateRoute><GuardiaProyecto><AditivaForm /></GuardiaProyecto></PrivateRoute>} />
         <Route path="/projects/:id/aditivas/:adId/edit" element={<PrivateRoute><GuardiaProyecto><AditivaForm /></GuardiaProyecto></PrivateRoute>} />
-        <Route path="/manual" element={<PrivateRoute><Manual /></PrivateRoute>} />
-        <Route path="/ayuda" element={<PrivateRoute><HelpDesk /></PrivateRoute>} />
+        <Route path="/manual" element={<Navigate to="/ayuda?tab=manual" replace />} />
+        <Route path="/ayuda" element={<PrivateRoute><Ayuda /></PrivateRoute>} />
         <Route path="*" element={<Navigate to="/" replace />} />
       </Routes>
       </Suspense>

@@ -37,7 +37,7 @@ export default function TopBar({ profile, onSignOut }) {
         </button>
       )}
       {profile?.email && <Avisos email={profile.email} />}
-      <button className={`tb-btn tb-redondo${ruta === '/manual' ? ' activo' : ''}`} onClick={() => navigate('/manual')} title="Manual de uso y videos" aria-label="Abrir el manual de uso">📖</button>
+      <button className={`tb-btn tb-ayuda${ruta === '/ayuda' ? ' activo' : ''}`} onClick={() => navigate('/ayuda')} title="Manual y Help Desk" aria-label="Abrir Ayuda: manual y Help Desk">AYUDA</button>
       <button className="tb-btn tb-redondo" onClick={cambiarTema} title={tema === 'dark' ? 'Cambiar a modo claro' : 'Cambiar a modo oscuro'} aria-label={tema === 'dark' ? 'Cambiar a modo claro' : 'Cambiar a modo oscuro'}>{tema === 'dark' ? '☀' : '☾'}</button>
       {profile && (
         <span className="tb-usuario" title={profile.email}>

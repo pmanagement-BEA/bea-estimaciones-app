@@ -121,7 +121,7 @@ function DetalleTicket({ t, email, atiendo, nombres, gente, onCambio, onCerrar }
   )
 }
 
-export default function HelpDesk() {
+export default function HelpDesk({ embebido = false }) {
   const { profile } = useAuth()
   const email = (profile?.email || '').toLowerCase()
   const [tickets, setTickets] = useState(undefined)
@@ -136,7 +136,7 @@ export default function HelpDesk() {
   useEffect(() => { cargar(); categoriasQueAtiendo().then(c => { setCats(c); if (c.length) setVista('atender') }); supabase.from('directorio').select('email, nombre, activo').then(({ data }) => setGente(data || [])) }, [])
   const nombres = useMemo(() => Object.fromEntries(gente.map(g => [g.email, g.nombre])), [gente])
 
-  if (tickets === undefined) return <div className="main"><div className="spinner" /></div>
+  if (tickets === undefined) return <div className={embebido ? '' : 'main'}><div className="spinner" /></div>
   if (tickets === null) return <div className="main"><h1 className="page-title">Help Desk</h1><div className="card">Falta correr <code>supabase/migration_2026_12_helpdesk.sql</code> en Supabase.</div></div>
 
   const atiendo = cats.length > 0
@@ -146,10 +146,10 @@ export default function HelpDesk() {
   const porAtender = tickets.filter(t => t.creado_por !== email && t.estado === 'abierto' && (cats.includes(t.categoria) || t.asignado_a === email)).length
 
   return (
-    <div className="main hd">
+    <div className={embebido ? 'hd' : 'main hd'}>
       <div className="page-header">
         <div>
-          <h1 className="page-title">Help <span className="accent">Desk</span></h1>
+          {!embebido && <h1 className="page-title">Help <span className="accent">Desk</span></h1>}
           <div className="page-subtitle">Pide ayuda a BEApp y sistemas, RH o Administración y sigue tu solicitud aquí</div>
         </div>
         <button className="btn btn-primary" onClick={() => setNuevo(true)}>＋ Pedir ayuda</button>
