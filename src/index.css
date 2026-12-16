@@ -365,6 +365,25 @@ input[type="checkbox"]{width:16px;height:16px;cursor:pointer;accent-color:var(--
 .filtros-proy{display:flex;gap:10px;flex-wrap:wrap;align-items:center;padding:10px 14px}
 .filtros-proy label{font-size:12px;display:flex;gap:6px;align-items:center}
 .selector-mes{display:flex;gap:8px;align-items:center;flex-wrap:wrap;margin-bottom:12px}
+/* Indicadores › Horas por concepto */
+.hpc-filtros{align-items:center;flex-wrap:wrap}
+.hpc-filtros select,.hpc-filtros input:not([type=checkbox]){font:inherit;font-size:13px;padding:5px 8px;border:1px solid var(--border);border-radius:8px;background:var(--card);color:var(--text)}
+.hpc-lista{display:flex;flex-direction:column;gap:8px;margin-top:8px}
+.hpc-proy{border:1px solid var(--border);border-radius:10px;background:var(--card);overflow:hidden}
+.hpc-cab{all:unset;box-sizing:border-box;width:100%;display:grid;grid-template-columns:16px minmax(180px,1fr) auto auto 160px;gap:10px;align-items:center;padding:10px 14px;cursor:pointer}
+.hpc-cab:hover{background:var(--surface)}
+.hpc-cab .nombre{color:var(--text)}
+.hpc-tags{display:flex;gap:8px;align-items:center}
+.hpc-tags .tag{font-size:11.5px;font-weight:700;padding:2px 8px;border-radius:99px}
+.hpc-tags .tag.mal{background:var(--danger-soft);color:var(--danger)}
+.hpc-tot{font-variant-numeric:tabular-nums;font-size:13px;color:var(--text-soft);white-space:nowrap}
+.hpc-barra{display:inline-block;width:100%;max-width:160px;height:7px;border-radius:99px;background:var(--surface-2);overflow:hidden;vertical-align:middle}
+.hpc-barra i{display:block;height:100%;background:var(--ec,var(--green))}
+.hpc-tabla td,.hpc-tabla th{padding:6px 10px;font-size:12.5px}
+.hpc-tabla tr.topado td{background:var(--danger-soft)}
+.mal-txt{color:var(--danger);font-weight:700}.medio-txt{color:#B45309;font-weight:600}.ok-txt{color:var(--green-dark)}
+.hpc-pie{display:flex;gap:12px;align-items:center;flex-wrap:wrap;padding:8px 12px;border-top:1px solid var(--border)}
+@media (max-width:720px){.hpc-cab{grid-template-columns:16px 1fr;}.hpc-cab .hpc-tags,.hpc-cab .hpc-tot,.hpc-cab .hpc-barra{grid-column:2}}
 /* Accesos a secciones */
 .matriz-accesos table th,.matriz-accesos table td{padding:6px 8px}
 .acc-celda{position:relative;display:inline-flex;align-items:center;justify-content:center;cursor:pointer}

@@ -4,7 +4,7 @@ import { useEffect, useState } from 'react'
 import { useLocation, useNavigate } from 'react-router-dom'
 import { puedeVerCostos } from '../lib/finanzas'
 
-const PESTANAS = [['/indicadores', 'Del mes'], ['/indicadores/individuales', 'Individuales'], ['/cobranza', 'Cobranza'], ['/comercial', 'Comercial']]
+const PESTANAS = [['/indicadores', 'Del mes'], ['/indicadores/individuales', 'Individuales'], ['/indicadores/horas', 'Horas por concepto'], ['/cobranza', 'Cobranza'], ['/comercial', 'Comercial']]
 let costosGuardado = null
 
 export default function PestanasIndicadores() {
