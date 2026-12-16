@@ -252,7 +252,7 @@ Rutas (`src/App.jsx`, `BrowserRouter` con `basename`): `/` Inicio · `/proyectos
 
 ## 8.5 Respaldos
 
-Supabase Pro guarda 7 días de respaldo diario. Además, `.github/workflows/respaldo.yml` hace cada noche un respaldo **cifrado** (base + archivos de Storage) como artifact de 90 días; necesita los secretos `SUPABASE_DB_URL`, `BACKUP_PASSPHRASE` y (opcional) `SUPABASE_SERVICE_ROLE_KEY`. Detalles y cómo restaurar: `docs/RESPALDOS.md`. Nunca subas un respaldo sin cifrar: el repositorio es público.
+Supabase Pro guarda 7 días de respaldo diario. Además, `.github/workflows/respaldo.yml` hace cada noche un respaldo **cifrado** (base + todas las tablas en CSV + archivos de Storage) como artifact de 90 días, y la Mac de la oficina lo copia cada noche a un disco duro y a Google Drive (`scripts/respaldo/mac/`); necesita los secretos `SUPABASE_DB_URL`, `BACKUP_PASSPHRASE` y (opcional) `SUPABASE_SERVICE_ROLE_KEY`. Detalles y cómo restaurar: `docs/RESPALDOS.md`. Nunca subas un respaldo sin cifrar: el repositorio es público.
 
 ## 9. Verificar un cambio
 
