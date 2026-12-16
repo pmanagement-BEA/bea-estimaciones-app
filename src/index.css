@@ -2062,3 +2062,4 @@ body{letter-spacing:-.005em}
 .tb-campana.rojo{border-color:#DC2626}
 .cump-tabla td.mal{color:var(--danger);font-weight:600}
 .cump-tabla td.ok{color:var(--green)}
+.tb-avisos-lista{max-height:70vh;overflow-y:auto;max-width:min(440px,92vw)}

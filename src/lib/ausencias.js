@@ -2,6 +2,7 @@
 import { supabase } from './supabase'
 import { avisosCumplimiento } from './cumplimiento'
 import { avisosNoCobrado } from './noCobrado'
+import { cargarAlertas } from './alertas'
 import { tipoDia, diasEntre, diaIso, textoDia } from './checador'
 import { ticketsPorAtender } from './helpdesk'
 import { solicitudesPorAprobar, avisosSobreTopePorVer } from './topes'
@@ -215,7 +216,15 @@ export async function cargarAvisos(email) {
   const correcciones = (corr.error ? [] : corr.data || []).filter(c => c.email !== email)
   const porAprobar = pendientes.filter(a => apruebo(email, a.email, gente, admin)).length + correcciones.filter(c => apruebo(email, c.email, gente, admin)).length
   const conJefes = admin && hayJefes(gente) ? pendientes.filter(a => !apruebo(email, a.email, gente, admin)).length : 0
-  return { porElegir, porAprobar, conJefes, admin, jefe: tengoEquipo(email, gente), vencidas: await facturasVencidas(), cumplimiento: await avisosCumplimiento(email).catch(() => null), noCobrado: await avisosNoCobrado(email, gente).catch(() => null), tickets: await ticketsPorAtender(email).catch(() => 0), horas: await solicitudesPorAprobar(email).catch(() => 0), sobreTope: await avisosSobreTopePorVer(email).catch(() => 0) }
+  return { porElegir, porAprobar, conJefes, admin, jefe: tengoEquipo(email, gente), vencidas: await facturasVencidas(), cumplimiento: await avisosCumplimiento(email).catch(() => null), noCobrado: await avisosNoCobrado(email, gente).catch(() => null), tickets: await ticketsPorAtender(email).catch(() => 0), horas: await solicitudesPorAprobar(email).catch(() => 0), sobreTope: await avisosSobreTopePorVer(email).catch(() => 0), alertas: await alertasDe(email, admin) }
+}
+
+/** Alertas generales (lib/alertas): con mi rol y si veo Desempeño. */
+async function alertasDe(email, admin) {
+  try {
+    const [perfil, ve] = await Promise.all([supabase.from('profiles').select('role').eq('email', email).maybeSingle(), supabase.rpc('ve_desempeno')])
+    return await cargarAlertas(email, { admin, rol: perfil.data?.role || '', veDesempeno: !!ve.data })
+  } catch { return [] }
 }
 
 /** Facturas vencidas (facturadas, sin cobrar y pasados los días de crédito), solo para quien ve Cobranza. */
