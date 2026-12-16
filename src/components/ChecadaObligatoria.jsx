@@ -2,26 +2,23 @@ import { useEffect, useState } from 'react'
 import { supabase } from '../lib/supabase'
 import { toast } from './Toast'
 import {
-  cargarChecadas, resumenDia, diaIso, tipoDia, abierta, hora, textoHoras, HORARIO, ZONA,
+  cargarChecadas, resumenDia, diaIso, tipoDia, abierta, hora, textoHoras, HORARIO,
   cargarConsentimiento, guardarConsentimiento, checarAhora,
 } from '../lib/checador'
 import { esDireccionGeneral } from '../lib/directorio'
 
 const H = 3600000
-const minutosAhora = () => { const [h, m] = new Intl.DateTimeFormat('en-GB', { timeZone: ZONA, hour: '2-digit', minute: '2-digit', hourCycle: 'h23' }).format(new Date()).split(':').map(Number); return h * 60 + m }
-const minutos = hm => { const [h, m] = hm.split(':').map(Number); return h * 60 + m }
-const DESDE = 6 * 60                  // desde las 6:00
-const HASTA = minutos(HORARIO.fin)    // hasta la hora de salida
+// 24 y 31 de diciembre son asueto en BEA cada año (además de lo que diga el Calendario de BEA)
+const ASUETOS_FIJOS = ['12-24', '12-31']
 
 /**
- * ¿Le toca checar ahora? Día laborable (sin fin de semana, festivo de ley ni de BEA), sin ausencia aprobada,
- * dentro del horario, sin franja abierta y sin haber completado sus horas de hoy.
+ * ¿Le toca checar ahora? Día hábil de lunes a viernes (sin festivo de ley, asueto de BEA, 24 ni 31 de diciembre),
+ * sin ausencia aprobada, sin franja abierta y sin haber completado sus horas de hoy. A cualquier hora del día:
+ * mientras no cumpla sus horas, para usar la app tiene que checar.
  */
 async function leTocaChecar(email) {
   const hoy = diaIso()
-  const min = minutosAhora()
-  if (min < DESDE || min >= HASTA) return { toca: false }
-  if (tipoDia(hoy) !== 'laborable') return { toca: false }
+  if (tipoDia(hoy) !== 'laborable' || ASUETOS_FIJOS.includes(hoy.slice(5))) return { toca: false }
   // Dirección General no está obligada a checar para usar la app
   const yo = await supabase.from('directorio').select('puesto').eq('email', email).maybeSingle()
   if (esDireccionGeneral(yo.data?.puesto)) return { toca: false }
