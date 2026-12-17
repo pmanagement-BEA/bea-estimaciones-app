@@ -2183,3 +2183,17 @@ body{letter-spacing:-.005em}
 @media (max-width:640px){ :root:not([data-theme=dark]) .inicio{padding:0 18px 32px} :root:not([data-theme=dark]) .inicio-hero h1{font-size:34px;letter-spacing:-1px} :root:not([data-theme=dark]) .inicio-grupos{padding:12px 0 20px} }
 /* Inicio: tantas columnas como grupos ve la persona (colaboradores: Operación y Tiempo) */
 @media (min-width:901px){ .inicio-grupos{grid-template-columns:repeat(var(--cols,3),minmax(0,1fr))} }
+/* Baúl del Checador */
+.baul-ley p{margin:8px 0 0;font-size:13.5px;line-height:1.6}
+.baul-filtros{display:flex;flex-wrap:wrap;gap:12px;align-items:center;margin:16px 0}
+.baul-fechas{display:flex;gap:10px}
+.baul-fechas label{font-size:12.5px;color:var(--text-soft);display:flex;gap:6px;align-items:center}
+.baul-kpis{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:1px;background:var(--border);border:1px solid var(--border);margin-bottom:14px}
+.baul-kpis>div{background:var(--card);padding:12px 14px;display:flex;flex-direction:column;gap:2px}
+.baul-kpis b{font-size:22px;font-weight:600;letter-spacing:-.5px}
+.baul-kpis span{font-size:12px;color:var(--text-muted)}
+.baul-kpis .mal b{color:var(--danger)}.baul-kpis .ok b{color:var(--green)}
+.baul td.mal,.baul span.mal{color:var(--danger);font-weight:600}
+.baul-descarga{display:flex;gap:10px;margin:14px 0 6px}
+.baul-descarga input{flex:1;padding:9px 11px;border:1px solid var(--border-strong);background:var(--card);color:var(--text);font:inherit}
+@media (max-width:700px){ .baul-kpis{grid-template-columns:1fr 1fr} .baul-descarga{flex-direction:column} }
