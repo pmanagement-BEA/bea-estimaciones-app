@@ -2165,3 +2165,19 @@ body{letter-spacing:-.005em}
 .tb-campana .tb-num{background:var(--bea-verde);color:#111;font-weight:700;border:2px solid var(--bea-negro);top:-6px;right:-6px}
 .tb-campana.rojo .tb-num{background:#DC2626;color:#fff}
 .tb-campana.rojo{border-color:#333;color:#F2F2F2}
+/* Modo claro estilo Deloitte: página blanca y lisa, titular negro enorme, líneas finas, verde solo de acento.
+   (El oscuro conserva el bloque negro del Inicio.) */
+:root:not([data-theme=dark]) body{background:#FFFFFF}
+:root:not([data-theme=dark]) .inicio{padding-top:24px}
+:root:not([data-theme=dark]) .inicio-hero{background:transparent;color:var(--text);border:0;border-bottom:2px solid #111;padding:40px 0 36px}
+:root:not([data-theme=dark]) .inicio-marca{color:#111}
+:root:not([data-theme=dark]) .inicio-marca span{color:#6F6F6F}
+:root:not([data-theme=dark]) .inicio-hero h1{color:#111;font-size:60px;letter-spacing:-2px}
+:root:not([data-theme=dark]) .inicio-hero p{color:#555}
+:root:not([data-theme=dark]) .inicio-grupos{background:transparent;border:0;padding:28px 0 32px;gap:0 48px}
+:root:not([data-theme=dark]) .inicio-grupo-t{color:#111;font-weight:700}
+:root:not([data-theme=dark]) .inicio-fila{border-top-color:#E3E3E3}
+:root:not([data-theme=dark]) .inicio-ico{color:#111}
+:root:not([data-theme=dark]) .inicio-flecha{color:#111}
+@media (max-width:900px){ :root:not([data-theme=dark]) .inicio-hero h1{font-size:42px} :root:not([data-theme=dark]) .inicio-hero{padding:28px 0} }
+@media (max-width:640px){ :root:not([data-theme=dark]) .inicio{padding:0 18px 32px} :root:not([data-theme=dark]) .inicio-hero h1{font-size:34px;letter-spacing:-1px} :root:not([data-theme=dark]) .inicio-grupos{padding:12px 0 20px} }
