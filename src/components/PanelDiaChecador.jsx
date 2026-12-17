@@ -1,7 +1,7 @@
 import { useState } from 'react'
 import { supabase } from '../lib/supabase'
 import { toast } from './Toast'
-import { HORARIO, nombreDia, esEvento, diaIso, hhmm, hhmmss, textoDiaLargo, textoHoras, fechaHora, aInstante, sumarDias, abierta, sinSalida, TIPO_EVENTO, ORIGEN_EVENTO, ligaMapa } from '../lib/checador'
+import { HORARIO, nombreDia, esEvento, diaIso, hhmm, hhmmss, textoDiaLargo, textoHoras, fechaHora, aInstante, sumarDias, abierta, sinSalida, TIPO_EVENTO, ORIGEN_EVENTO, ligaMapa, FALLA_SISTEMA } from '../lib/checador'
 
 const TIPO = { laborable: 'Día laborable', descanso: 'Fin de semana', festivo: 'Día festivo' }
 const textoFranjas = fs => (fs?.length ? fs.map(f => `${hhmm(f.entrada)}–${f.salida ? hhmm(f.salida) : '…'}`).join(', ') : 'sin franjas')
@@ -20,12 +20,15 @@ export default function PanelDiaChecador({ dia, email, nombre, nombrePorEmail = 
   const [editando, setEditando] = useState(false)
   const [filas, setFilas] = useState([])
   const [motivo, setMotivo] = useState('')
+  const [falla, setFalla] = useState(false)
   const [guardando, setGuardando] = useState(false)
   const hoy = diaIso()
+  // Disposiciones STPS: la persona pide corrección dentro de los 15 días siguientes; después, solo RH
+  const vencido = modo === 'propio' && dia.fecha < sumarDias(hoy, -15)
 
   function empezar() {
     setFilas(dia.franjas.map(f => ({ entrada: hhmm(f.entrada), salida: f.salida ? hhmm(f.salida) : '', orig: f })))
-    setMotivo('')
+    setMotivo(''); setFalla(false)
     setEditando(true)
   }
   const cambiar = (i, k, v) => setFilas(fs => fs.map((f, j) => (j === i ? { ...f, [k]: v } : f)))
@@ -46,11 +49,13 @@ export default function PanelDiaChecador({ dia, email, nombre, nombrePorEmail = 
       return { entrada, salida }
     })
     setGuardando(true)
+    // Falla del sistema (sin internet o luz): queda marcado en el motivo y sale como incidencia en el registro
+    const motivoFinal = (falla ? `${FALLA_SISTEMA} ` : '') + motivo.trim()
     let { error } = modo === 'propio'
-      ? await supabase.rpc('solicitar_correccion', { p_fecha: dia.fecha, p_tramos: tramos, p_motivo: motivo.trim() })
-      : await supabase.rpc('editar_dia', { p_email: email, p_fecha: dia.fecha, p_tramos: tramos, p_motivo: motivo.trim() })
+      ? await supabase.rpc('solicitar_correccion', { p_fecha: dia.fecha, p_tramos: tramos, p_motivo: motivoFinal })
+      : await supabase.rpc('editar_dia', { p_email: email, p_fecha: dia.fecha, p_tramos: tramos, p_motivo: motivoFinal })
     // Sin la migración LFT todavía: la persona edita como antes
-    if (error && modo === 'propio' && /solicitar_correccion/.test(error.message)) ({ error } = await supabase.rpc('editar_dia', { p_email: email, p_fecha: dia.fecha, p_tramos: tramos, p_motivo: motivo.trim() }))
+    if (error && modo === 'propio' && /solicitar_correccion/.test(error.message)) ({ error } = await supabase.rpc('editar_dia', { p_email: email, p_fecha: dia.fecha, p_tramos: tramos, p_motivo: motivoFinal }))
     setGuardando(false)
     if (error) { toast(error.message, true); return }
     toast(modo === 'propio' ? 'Corrección enviada ✓ Le llegó a tu jefe para aprobarla' : 'Día corregido ✓ (queda en el registro)')
@@ -129,6 +134,7 @@ export default function PanelDiaChecador({ dia, email, nombre, nombrePorEmail = 
               <label className="motivo">Motivo <span>(obligatorio, queda en el registro)</span>
                 <textarea rows={2} maxLength={300} value={motivo} placeholder="Ej. Olvidé checar la salida" onChange={e => setMotivo(e.target.value)} />
               </label>
+              <label className="chk" style={{ fontSize: 12.5, marginTop: 6 }}><input type="checkbox" checked={falla} onChange={e => setFalla(e.target.checked)} /> Fue por falla del sistema (sin internet, sin luz o la BEApp no respondía)</label>
             </div>
           )}
 
@@ -187,6 +193,7 @@ export default function PanelDiaChecador({ dia, email, nombre, nombrePorEmail = 
               </div>
               {puedeEditar && dia.fecha <= hoy && (modo === 'propio' && pendiente
                 ? <button className="btn btn-outline btn-sm" onClick={cancelarPendiente}>Cancelar corrección pedida</button>
+                : vencido ? <span className="nota">Pasaron más de 15 días: la corrección de este día la hace RH.</span>
                 : <button className="btn btn-primary btn-sm" onClick={empezar}>{modo === 'propio' ? '✎ Pedir corrección' : '✎ Corregir día (RH)'}</button>)}
             </>
           ) : (

@@ -32,6 +32,8 @@ export async function cargarModulo(importar) {
 
 export const cargarExcelJS = () => cargarModulo(() => import('exceljs')).then(m => m.default)
 export const cargarJSZip = () => cargarModulo(() => import('jszip')).then(m => m.default)
+/** jsPDF con la tabla automática (para el PDF del registro de jornada). */
+export const cargarPDF = () => cargarModulo(async () => { const [j, t] = await Promise.all([import('jspdf'), import('jspdf-autotable')]); return { jsPDF: j.jsPDF || j.default, autoTable: t.default || t.autoTable } })
 
 /** Descarga un archivo generado en el navegador (el enlace se agrega a la página: así funciona en todos los navegadores). */
 export function bajarArchivo(buffer, nombre, tipo = 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet') {

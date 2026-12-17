@@ -16,6 +16,7 @@ export const SECCIONES = [
   { ruta: '/indicadores', nombre: 'Indicadores', desc: 'Indicadores del mes e individuales', grupo: 'gestion', icono: 'M12 3a9 9 0 1 1 0 18a9 9 0 1 1 0-18zM12 12l5-3', activa: p => ['/desempeno', '/indicadores', '/cobranza', '/comercial', '/finanzas'].some(r => p.startsWith(r)), soloDesempeno: true },
   { ruta: '/directorio', nombre: 'Directorio', desc: 'Equipo, áreas y permisos', grupo: 'gestion', icono: 'M9 4.5a3.5 3.5 0 1 1 0 7a3.5 3.5 0 1 1 0-7zM2.5 20c.8-3.5 3.4-5.5 6.5-5.5s5.7 2 6.5 5.5M16 4.5a3.5 3.5 0 0 1 0 7M18.5 14.8c1.6.8 2.6 2.6 3 5.2', activa: p => p.startsWith('/directorio') },
   { ruta: '/checador', nombre: 'Checador', desc: 'Entradas, salidas y ausencias', grupo: 'tiempo', icono: 'M12 5a8 8 0 1 1 0 16a8 8 0 1 1 0-16zM12 9v4l2.5 2.5M9 2h6', activa: p => p.startsWith('/checador') },
+  { ruta: '/rh', nombre: 'RH', desc: 'Presencia, ausencias, horas extra y cumplimiento legal', grupo: 'tiempo', icono: 'M12 4a3.5 3.5 0 1 1 0 7a3.5 3.5 0 1 1 0-7zM5 20c.9-3.7 3.6-6 7-6s6.1 2.3 7 6M18.5 3.5l1.5 1.5l3-3', activa: p => p.startsWith('/rh') },
 ]
 
 export const seccionDe = ruta => SECCIONES.find(s => s.activa(ruta)) || null

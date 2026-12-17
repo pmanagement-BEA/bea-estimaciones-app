@@ -13,6 +13,8 @@ import { fechaCorte, mesDelPeriodo } from '../utils/cierre'
 import { fechaCongelamiento, sumarMeses, textoMes } from './proyecciones'
 import { cierreDe, fechaCierreTxt } from './cierreIndicadores'
 import { SECCIONES_IND } from './indicadores'
+import { cargarHorasSemana, puedeVerRH } from './rh'
+import { diaIso, lunesDe, sumarDias } from './checador'
 
 const DIA = 86400000
 const clave = n => String(n || '').slice(0, 3)
@@ -85,7 +87,7 @@ async function solicitudesViejas({ admin, coordinador }) {
       supabase.from('checadas_correcciones').select('id', { count: 'exact', head: true }).eq('estado', 'pendiente').lt('solicitado_en', limite),
     ])
     const n = (a.count || 0) + (c.error ? 0 : c.count || 0)
-    if (n) out.push({ k: 'aus-48', rojo: true, ir: '/checador?tab=admin&sub=ausencias', txt: `${n} ${n === 1 ? 'solicitud lleva' : 'solicitudes llevan'} más de 48 h sin respuesta de su jefe (ausencias o correcciones)` })
+    if (n) out.push({ k: 'aus-48', rojo: true, ir: '/rh?tab=ausencias', txt: `${n} ${n === 1 ? 'solicitud lleva' : 'solicitudes llevan'} más de 48 h sin respuesta de su jefe (ausencias o correcciones)` })
   }
   if (coordinador) {
     const h = await supabase.from('solicitudes_horas').select('id', { count: 'exact', head: true }).eq('estado', 'pendiente').lt('creado_en', limite)
@@ -139,6 +141,22 @@ async function ticketsViejos() {
   return [{ k: 'tickets-24', rojo: true, ir: '/ayuda?tab=tickets', txt: `${data} ${data === 1 ? 'ticket de Help Desk lleva' : 'tickets de Help Desk llevan'} más de 24 h sin respuesta` }]
 }
 
+// 9. Tope semanal (reforma LFT): la semana pasada alguien pasó la jornada máxima o el tope de horas extra.
+//    A RH, coordinadores y Dirección (todos) y al jefe directo (su equipo); a la persona, lo suyo.
+async function topeSemanal(email) {
+  const lunes = sumarDias(lunesDe(diaIso()), -7)
+  const filas = await cargarHorasSemana(lunes, sumarDias(lunes, 6))
+  if (!filas?.length) return []
+  const pasan = filas.filter(r => r.pasaExtra || r.pasaJornada)
+  const out = []
+  const mia = pasan.find(r => String(r.email).toLowerCase() === email)
+  if (mia) out.push({ k: 'tope-mio', rojo: true, ir: '/checador', txt: `La semana pasada checaste ${Math.round(mia.horas)} h: ${mia.pasaExtra ? `más de ${mia.tope} h extra` : `más de la jornada máxima de ${mia.max} h`}. Las horas extra deben estar autorizadas por tu jefe.` })
+  const otros = pasan.filter(r => String(r.email).toLowerCase() !== email)
+  const rh = otros.length ? await puedeVerRH() : false
+  if (otros.length) out.push({ k: 'tope-equipo', rojo: true, ir: rh ? '/rh?tab=horas' : '/checador?tab=perfil', txt: `${otros.length} ${otros.length === 1 ? 'persona pasó' : 'personas pasaron'} el tope semanal de horas la semana pasada: ${lista(otros.map(r => String(r.nombre || '').split(' ')[0]))}` })
+  return out
+}
+
 /** Todas las alertas que me tocan. Cada una se calcula por separado: si una falla, las demás siguen. */
 export async function cargarAlertas(email, { admin = false, rol = '', veDesempeno = false } = {}) {
   const proys = await misProyectos(email).catch(() => [])
@@ -152,6 +170,7 @@ export async function cargarAlertas(email, { admin = false, rol = '', veDesempen
     sinMovimiento(proys),
     aditivasSinRespuesta(proys),
     ticketsViejos(),
+    topeSemanal(email),
   ].map(p => Promise.resolve(p).catch(() => [])))
   return partes.flat()
 }

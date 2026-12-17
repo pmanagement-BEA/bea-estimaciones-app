@@ -47,9 +47,9 @@ export default function Avisos({ email }) {
   for (const t of avisos?.porElegir || []) {
     items.push({ k: t.clave, txt: <>{TEMPORADAS[t.tipo]?.icono} Elige tu <b>{t.nombre}</b>{t.opciones.length > 1 ? ` (${t.opciones.length} opciones)` : ''}</>, ir: '/checador?tab=ausencias' })
   }
-  const irAprobar = avisos?.admin ? '/checador?tab=admin&sub=ausencias' : '/checador?tab=equipo'
+  const irAprobar = avisos?.admin ? '/rh?tab=ausencias' : '/checador?tab=equipo'
   if (avisos?.porAprobar) items.push({ k: 'aprobar', txt: <><b>{avisos.porAprobar}</b> {avisos.porAprobar === 1 ? 'solicitud' : 'solicitudes'} por aprobar (ausencias o correcciones)</>, ir: irAprobar })
-  if (avisos?.conJefes) items.push({ k: 'conjefes', txt: <><b>{avisos.conJefes}</b> {avisos.conJefes === 1 ? 'solicitud' : 'solicitudes'} en curso con sus jefes</>, ir: '/checador?tab=admin&sub=ausencias' })
+  if (avisos?.conJefes) items.push({ k: 'conjefes', txt: <><b>{avisos.conJefes}</b> {avisos.conJefes === 1 ? 'solicitud' : 'solicitudes'} en curso con sus jefes</>, ir: '/rh?tab=ausencias' })
   if (avisos?.vencidas) items.push({ k: 'vencidas', txt: <><b>{avisos.vencidas}</b> {avisos.vencidas === 1 ? 'factura vencida' : 'facturas vencidas'} sin cobrar</>, ir: '/cobranza' })
   if (avisos?.horas) items.push({ k: 'horas', txt: <><b>{avisos.horas}</b> {avisos.horas === 1 ? 'solicitud' : 'solicitudes'} de horas extra por aprobar</>, ir: '/track?tab=solicitudes' })
   if (avisos?.sobreTope) items.push({ k: 'sobretope', rojo: true, txt: <><b>{avisos.sobreTope}</b> {avisos.sobreTope === 1 ? 'aviso' : 'avisos'} de horas sobre el tope: tu equipo metió horas a conceptos sin horas</>, ir: '/track?tab=solicitudes&ver=sobretope' })
