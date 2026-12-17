@@ -62,7 +62,7 @@ export default function Avisos({ email }) {
   return (
     <div className="tb-avisos" ref={caja}>
       <button className={`tb-btn tb-redondo tb-campana${items.some(x => x.rojo) ? ' rojo' : ''}`} onClick={() => setAbierto(a => !a)} aria-expanded={abierto} aria-label={`${items.length} ${items.length === 1 ? 'aviso' : 'avisos'}`} title="Avisos">
-        🔔{items.length > 0 && <b className="tb-num">{items.length}</b>}
+        <svg viewBox="0 0 24 24" width="17" height="17" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="M10 5a2 2 0 1 1 4 0a7 7 0 0 1 4 6v3a4 4 0 0 0 2 3H4a4 4 0 0 0 2-3v-3a7 7 0 0 1 4-6M9 17v1a3 3 0 0 0 6 0v-1" /></svg>{items.length > 0 && <b className="tb-num">{items.length}</b>}
       </button>
       {abierto && (
         <div className="tb-avisos-lista" role="menu">
