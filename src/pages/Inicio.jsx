@@ -33,7 +33,7 @@ export default function Inicio() {
         <h1>{saludo()}{nombre ? `, ${nombre}` : ''}<i>.</i></h1>
         <p>{fechaHoy()}</p>
       </section>
-      <nav className="inicio-grupos" aria-label="Secciones de BEApp">
+      <nav className="inicio-grupos" aria-label="Secciones de BEApp" style={{ '--cols': grupos.length }}>
         {grupos.map(g => (
           <div key={g.id} className="inicio-grupo">
             <div className="inicio-grupo-t">{g.nombre}</div>

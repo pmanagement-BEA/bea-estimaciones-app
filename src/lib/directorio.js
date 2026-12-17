@@ -2,8 +2,7 @@ import { supabase } from './supabase'
 
 export const AREAS_DIRECTORIO = ['Consultoría', 'Commissioning', 'Modelación', 'Dirección / PMO']
 export const ROLES_APP = [
-  ['colaborador', 'Colaborador (ve sus proyectos asignados)'],
-  ['lider', 'Líder de proyecto (crea proyectos, envía estimaciones)'],
+  ['colaborador', 'Colaborador (crea y trabaja sus proyectos, proyecta, Track y Checador)'],
   ['coordinador', 'Coordinador (ve todo, administra el directorio)'],
   ['lectura', 'Solo lectura (ve todos los proyectos, no edita — p. ej. Facturación)'],
 ]
@@ -88,7 +87,6 @@ export function parseDirectorioPaste(text) {
     const s = (r || '').toLowerCase()
     if (/coord/.test(s)) return 'coordinador'
     if (/lectura|consulta|factur/.test(s)) return 'lectura'
-    if (/lider|líder/.test(s)) return 'lider'
     return 'colaborador'
   }
   text.split(/\r?\n/).forEach((line, i) => {

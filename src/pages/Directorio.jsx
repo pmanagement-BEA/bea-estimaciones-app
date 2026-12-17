@@ -243,7 +243,7 @@ export default function Directorio() {
               Si el correo ya existe, se actualiza.
             </div>
             <textarea rows={6} value={paste} style={{ width: '100%', fontFamily: 'monospace', fontSize: 12 }}
-              placeholder={'Ana Pérez\tapérez@bioconstruccion.com.mx\tCommissioning\tLíder Cx\tlíder'}
+              placeholder={'Ana Pérez\tapérez@bioconstruccion.com.mx\tCommissioning\tLíder Cx\tcolaborador'}
               onChange={e => { setPaste(e.target.value); setPreview(e.target.value.trim() ? parseDirectorioPaste(e.target.value) : null) }} />
             {preview && (
               <div style={{ fontSize: 12, marginTop: 8 }}>

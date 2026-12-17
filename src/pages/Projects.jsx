@@ -19,7 +19,7 @@ export default function Projects() {
   const [verInactivos, setVerInactivos] = useState(false)
   // Solo lectura (p. ej. Facturación) no está asignado a proyectos: de inicio ve todos
   useEffect(() => { if (profile?.role === 'lectura') setOnlyMine(false) }, [profile?.role])
-  const canCreate = !profile || ['lider', 'coordinador'].includes(profile.role)
+  const canCreate = !profile || ['colaborador', 'lider', 'coordinador'].includes(profile.role)
   // Colaboradores y líderes (fuera de Dirección / PMO) solo ven los proyectos donde están asignados
   const soloSuyos = ['colaborador', 'lider'].includes(profile?.role) && profile?.area !== 'Dirección / PMO'
 

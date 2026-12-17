@@ -2181,3 +2181,5 @@ body{letter-spacing:-.005em}
 :root:not([data-theme=dark]) .inicio-flecha{color:#111}
 @media (max-width:900px){ :root:not([data-theme=dark]) .inicio-hero h1{font-size:42px} :root:not([data-theme=dark]) .inicio-hero{padding:28px 0} }
 @media (max-width:640px){ :root:not([data-theme=dark]) .inicio{padding:0 18px 32px} :root:not([data-theme=dark]) .inicio-hero h1{font-size:34px;letter-spacing:-1px} :root:not([data-theme=dark]) .inicio-grupos{padding:12px 0 20px} }
+/* Inicio: tantas columnas como grupos ve la persona (colaboradores: Operación y Tiempo) */
+@media (min-width:901px){ .inicio-grupos{grid-template-columns:repeat(var(--cols,3),minmax(0,1fr))} }
