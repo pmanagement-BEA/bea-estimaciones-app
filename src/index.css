@@ -2161,3 +2161,7 @@ body{letter-spacing:-.005em}
 .tb-avisos-lista button.anuncio{border-left:3px solid var(--bea-verde)}
 .tb-avisos-lista .tb-avisos-pie{border-top:1px solid var(--border);margin-top:4px;color:var(--text-soft);font-size:12.5px}
 .tb-avisos-vacio{padding:12px;font-size:13px;color:var(--text-muted)}
+/* Campana en línea (como el resto de la barra): número verde BEA; rojo si hay algo urgente */
+.tb-campana .tb-num{background:var(--bea-verde);color:#111;font-weight:700;border:2px solid var(--bea-negro);top:-6px;right:-6px}
+.tb-campana.rojo .tb-num{background:#DC2626;color:#fff}
+.tb-campana.rojo{border-color:#333;color:#F2F2F2}
