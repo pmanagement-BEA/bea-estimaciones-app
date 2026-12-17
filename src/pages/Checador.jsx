@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useState } from 'react'
 import ControlCumplimiento from '../components/ControlCumplimiento'
+import BaulChecador from '../components/BaulChecador'
 import ReporteChecador from '../components/ReporteChecador'
 import { puedeVerReporteDiario } from '../lib/reporteDiario'
 import { useNavigate, useSearchParams } from 'react-router-dom'
@@ -506,6 +507,7 @@ export default function Checador() {
   const email = (profile?.email || '').toLowerCase()
   const [admin, setAdmin] = useState(false)
   const [veDiario, setVeDiario] = useState(false)
+  const [veBaul, setVeBaul] = useState(false)
   const [params, setParams] = useSearchParams()
   const tab = params.get('tab') || 'mio'
   const setTab = t => setParams(t === 'mio' ? {} : { tab: t }, { replace: true })
@@ -526,7 +528,7 @@ export default function Checador() {
   // Los anuncios ahora viven en su bandeja (/anuncios)
   useEffect(() => { if (tab === 'anuncios') navigate('/anuncios', { replace: true }) }, [tab])
   useEffect(() => { cargarCalendario(); recargarMotivos() }, [])
-  useEffect(() => { if (email) { supabase.rpc('es_admin_checador').then(({ data }) => setAdmin(!!data)); puedeVerReporteDiario().then(setVeDiario) } }, [email])
+  useEffect(() => { if (email) { supabase.rpc('es_admin_checador').then(({ data }) => setAdmin(!!data)); puedeVerReporteDiario().then(setVeDiario); supabase.rpc('puede_ver_baul').then(({ data }) => setVeBaul(!!data)) } }, [email])
   useEffect(() => { cargarGente().then(setGente) }, [])
 
   const nombres = useMemo(() => Object.fromEntries(gente.map(d => [d.email, d.nombre])), [gente])
@@ -541,6 +543,7 @@ export default function Checador() {
     ...(veDiario ? [['reporte', 'Reporte']] : []),
     ...(!admin && esJefe ? [['equipo', 'Mi equipo']] : []),
     ...(admin ? [['admin', 'Equipo']] : []),
+    ...(veBaul ? [['baul', 'Baúl']] : []),
   ]
 
   let contenido = null
@@ -550,6 +553,7 @@ export default function Checador() {
     else if (tab === 'equipo' && esJefe && !admin) contenido = <Aprobaciones yo={email} motivos={motivos} nombres={nombres} gente={gente} admin={false} />
     else if (tab === 'reporte' && veDiario) contenido = <ReporteChecador />
     else if (tab === 'cumplimiento') contenido = <ControlCumplimiento yo={email} />
+    else if (tab === 'baul' && veBaul) contenido = <BaulChecador yo={email} />
     else if (tab === 'admin' && admin) contenido = (
       <>
         <div className="subpestanas-rh principal">
