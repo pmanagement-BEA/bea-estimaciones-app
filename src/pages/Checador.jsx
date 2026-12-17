@@ -1,7 +1,5 @@
 import { useEffect, useMemo, useState } from 'react'
 import ControlCumplimiento from '../components/ControlCumplimiento'
-import BaulChecador from '../components/BaulChecador'
-import ReporteChecador from '../components/ReporteChecador'
 import { puedeVerReporteDiario } from '../lib/reporteDiario'
 import { useNavigate, useSearchParams } from 'react-router-dom'
 import { supabase } from '../lib/supabase'
@@ -18,7 +16,6 @@ import AvisoChecador from '../components/AvisoChecador'
 import PerfilChecador from '../components/PerfilChecador'
 import { estadoDia, ESTADOS_DIA } from '../lib/reporteChecador'
 import MisAusencias from '../components/rh/Ausencias'
-import AdminAusencias from '../components/rh/AdminAusencias'
 import Aprobaciones from '../components/rh/Aprobaciones'
 import { cargarMotivos, cargarGente, tengoEquipo } from '../lib/ausencias'
 import { Anillo } from '../components/rh/Calendarios'
@@ -294,7 +291,7 @@ function MiChecador({ email, nombre, nombrePorEmail, irA }) {
 }
 
 // ── Administrador ──
-function AdminChecador({ yo }) {
+export function AdminChecador({ yo }) {
   const ahora = useAhora(30000)
   const hoy = diaIso()
   const [mes, setMes] = useState(mesIso(new Date()))
@@ -424,7 +421,7 @@ function AdminChecador({ yo }) {
 }
 
 /** Días propios de BEA: festivos (no se trabaja), eventos y los periodos de Winter / Summer break. Solo administradores (RH, PMO, Dirección). */
-function CalendarioBea({ dias, alCambiar }) {
+export function CalendarioBea({ dias, alCambiar }) {
   const vacio = { fecha: '', hasta: '', nombre: '', tipo: 'festivo' }
   const [nuevo, setNuevo] = useState(vacio)
   const [verPasados, setVerPasados] = useState(false)
@@ -507,7 +504,6 @@ export default function Checador() {
   const email = (profile?.email || '').toLowerCase()
   const [admin, setAdmin] = useState(false)
   const [veDiario, setVeDiario] = useState(false)
-  const [veBaul, setVeBaul] = useState(false)
   const [params, setParams] = useSearchParams()
   const tab = params.get('tab') || 'mio'
   const setTab = t => setParams(t === 'mio' ? {} : { tab: t }, { replace: true })
@@ -525,14 +521,17 @@ export default function Checador() {
   async function recargarMotivos() {
     try { const m = await cargarMotivos(); setMotivosAusencia(m); setMotivos(m) } catch { setMotivosAusencia([]); setMotivos([]) }
   }
-  // Los anuncios ahora viven en su bandeja (/anuncios)
-  useEffect(() => { if (tab === 'anuncios') navigate('/anuncios', { replace: true }) }, [tab])
+  // Los anuncios viven en su bandeja (/anuncios) y la administración (Equipo, Reporte, Baúl) en RH (/rh)
+  useEffect(() => {
+    if (tab === 'anuncios') navigate('/anuncios', { replace: true })
+    const aRH = { admin: sub === 'ausencias' ? 'ausencias' : sub === 'calendario' ? 'calendario' : 'presencia', reporte: 'reporte', baul: 'baul' }[tab]
+    if (aRH) navigate(`/rh?tab=${aRH}`, { replace: true })
+  }, [tab])
   useEffect(() => { cargarCalendario(); recargarMotivos() }, [])
-  useEffect(() => { if (email) { supabase.rpc('es_admin_checador').then(({ data }) => setAdmin(!!data)); puedeVerReporteDiario().then(setVeDiario); supabase.rpc('puede_ver_baul').then(({ data }) => setVeBaul(!!data)) } }, [email])
+  useEffect(() => { if (email) { supabase.rpc('es_admin_checador').then(({ data }) => setAdmin(!!data)); puedeVerReporteDiario().then(setVeDiario) } }, [email])
   useEffect(() => { cargarGente().then(setGente) }, [])
 
   const nombres = useMemo(() => Object.fromEntries(gente.map(d => [d.email, d.nombre])), [gente])
-  const personas = useMemo(() => gente.filter(g => g.activo !== false).sort((a, b) => (a.nombre || '').localeCompare(b.nombre || '', 'es')), [gente])
   const esJefe = tengoEquipo(email, gente)
   const listo = email && calendario && motivos
   const pestanas = [
@@ -540,32 +539,15 @@ export default function Checador() {
     ['perfil', esJefe || admin || veDiario ? 'Perfiles' : 'Mi perfil'],
     ['ausencias', 'Vacaciones y permisos'],
     ['cumplimiento', 'Cumplimiento'],
-    ...(veDiario ? [['reporte', 'Reporte']] : []),
-    ...(!admin && esJefe ? [['equipo', 'Mi equipo']] : []),
-    ...(admin ? [['admin', 'Equipo']] : []),
-    ...(veBaul ? [['baul', 'Baúl']] : []),
+    ...(esJefe ? [['equipo', 'Mi equipo']] : []),
   ]
 
   let contenido = null
   if (listo) {
     if (tab === 'perfil') contenido = <PerfilChecador yo={email} gente={gente} admin={admin} veTodos={veDiario} />
     else if (tab === 'ausencias') contenido = <MisAusencias email={email} motivos={motivos} nombres={nombres} gente={gente} />
-    else if (tab === 'equipo' && esJefe && !admin) contenido = <Aprobaciones yo={email} motivos={motivos} nombres={nombres} gente={gente} admin={false} />
-    else if (tab === 'reporte' && veDiario) contenido = <ReporteChecador />
+    else if (tab === 'equipo' && esJefe) contenido = <Aprobaciones yo={email} motivos={motivos} nombres={nombres} gente={gente} admin={false} />
     else if (tab === 'cumplimiento') contenido = <ControlCumplimiento yo={email} />
-    else if (tab === 'baul' && veBaul) contenido = <BaulChecador yo={email} />
-    else if (tab === 'admin' && admin) contenido = (
-      <>
-        <div className="subpestanas-rh principal">
-          {[['presencia', 'Presencia'], ['ausencias', 'Vacaciones y ausencias'], ['calendario', 'Calendario de BEA']].map(([k, t]) => (
-            <button key={k} className={sub === k ? 'activa' : ''} onClick={() => setSub(k)}>{t}</button>
-          ))}
-        </div>
-        {sub === 'presencia' && <AdminChecador key={calendario.length} yo={email} />}
-        {sub === 'ausencias' && <AdminAusencias yo={email} motivos={motivos} recargarMotivos={recargarMotivos} nombres={nombres} personas={personas} gente={gente} />}
-        {sub === 'calendario' && <CalendarioBea dias={calendario} alCambiar={cargarCalendario} />}
-      </>
-    )
     else contenido = <MiChecador email={email} nombre={profile?.nombre || email} nombrePorEmail={nombres} irA={setTab} />
   }
 

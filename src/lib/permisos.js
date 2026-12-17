@@ -5,7 +5,7 @@
 import { supabase } from './supabase'
 
 export const SECCIONES_ACCESO = [
-  ['proyectos', 'Estimaciones'], ['proyecciones', 'Proyecciones'], ['leed-v5', 'LEED v5'], ['track', 'Track'], ['checador', 'Checador'],
+  ['proyectos', 'Estimaciones'], ['proyecciones', 'Proyecciones'], ['leed-v5', 'LEED v5'], ['track', 'Track'], ['checador', 'Checador'], ['rh', 'RH'],
   ['dashboard', 'Dashboard'], ['indicadores', 'Indicadores'], ['directorio', 'Directorio'], ['ayuda', 'Help Desk'], ['reporte-cx', 'Reporte Cx'], ['manual', 'Manual'],
 ]
 const CLAVE = 'bea_secciones'

@@ -269,11 +269,40 @@ export function csvRegistro(eventos, nombres = {}) {
 }
 
 /** CSV de la jornada por día (entrada, salida, horas) a partir de los días de resumenPeriodo. */
+// ── Reglas legales de la jornada (reforma LFT 2026 y disposiciones STPS del 16-dic-2026) ──
+// Jornada máxima semanal y tope de horas extra por semana, por año.
+export const JORNADA_MAX = { 2026: 48, 2027: 46, 2028: 44, 2029: 42, 2030: 40 }
+export const TOPE_EXTRA = { 2026: 9, 2027: 9, 2028: 10, 2029: 11, 2030: 12 }
+export const jornadaMax = anio => JORNADA_MAX[Math.min(2030, Math.max(2026, +anio))]
+export const topeExtra = anio => TOPE_EXTRA[Math.min(2030, Math.max(2026, +anio))]
+export const FALLA_SISTEMA = '[Falla del sistema]'
+
+/** Horas normales y extra de un día: lo que pasa de lo esperado (8 h en día hábil; todo en día no laborable) es extra. */
+export function horasDelDia(d) {
+  const normales = Math.min(d.ms, d.esperadas || 0)
+  return { normales, extra: Math.max(0, d.ms - normales) }
+}
+
+/** Incidencias de un día para el registro de jornada (faltas, retardos, ausencias, olvido de checada, falla del sistema…). */
+export function incidenciasDia(d, hoy = diaIso()) {
+  const out = []
+  if (d.ausencia) out.push(motivoAusencia(d.ausencia.motivo_id)?.nombre || 'Ausencia justificada')
+  if (d.esperadas > 0 && !d.ausencia && d.fecha < hoy && d.ms === 0) out.push('Falta')
+  if (d.entrada && d.esperadas > 0 && minutosDelDia(d.entrada) > minHM(HORARIO.entradaMax)) out.push('Retardo')
+  if (d.sinSalida) out.push('Olvido de checada (sin salida)')
+  if (d.esperadas > 0 && d.fecha < hoy && d.franjas.length === 1 && d.ms > 0) out.push('No checó comida')
+  if (d.esperadas > 0 && d.fecha < hoy && d.ms > 0 && d.ms < d.esperadas && !d.ausencia) out.push('Jornada incompleta')
+  if (d.esperadas === 0 && d.ms > 0) out.push('Trabajo en día no laborable')
+  if ((d.ediciones || []).some(e => String(e.motivo || '').includes(FALLA_SISTEMA))) out.push('Falla del sistema')
+  else if ((d.ediciones || []).length) out.push('Corrección aprobada')
+  return out
+}
+
 export function csvJornada(dias, nombre, correo) {
-  const cab = ['Persona', 'Correo', 'Día', 'Tipo de día', 'Entrada', 'Salida', 'Horas', 'Esperadas', 'Diferencia', 'Franjas', 'Editado']
+  const cab = ['Persona', 'Correo', 'Día', 'Tipo de día', 'Entrada', 'Salida', 'Horas', 'Horas normales', 'Horas extra', 'Esperadas', 'Diferencia', 'Franjas (descansos entre ellas)', 'Incidencias', 'Editado']
   const h = ms => (ms / 3600000).toFixed(2)
   const filas = [...dias].reverse().map(d => [nombre, correo, d.fecha, d.tipo, d.entrada ? hhmm(d.entrada) : '', d.salida && d.salida !== 'ahora' ? hhmm(d.salida) : d.salida === 'ahora' ? 'dentro' : '',
-    h(d.ms), h(d.esperadas || 0), h(d.diferencia || 0), d.franjas.map(f => `${hhmm(f.entrada)}-${f.salida ? hhmm(f.salida) : ''}`).join(' '), d.ediciones.length ? 'sí' : ''])
+    h(d.ms), h(horasDelDia(d).normales), h(horasDelDia(d).extra), h(d.esperadas || 0), h(d.diferencia || 0), d.franjas.map(f => `${hhmm(f.entrada)}-${f.salida ? hhmm(f.salida) : ''}`).join(' '), incidenciasDia(d).join('; '), d.ediciones.length ? 'sí' : ''])
   return '\ufeff' + [filaCsv(cab), ...filas.map(filaCsv)].join('\n')
 }
 

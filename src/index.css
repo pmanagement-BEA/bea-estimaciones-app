@@ -2197,3 +2197,20 @@ body{letter-spacing:-.005em}
 .baul-descarga{display:flex;gap:10px;margin:14px 0 6px}
 .baul-descarga input{flex:1;padding:9px 11px;border:1px solid var(--border-strong);background:var(--card);color:var(--text);font:inherit}
 @media (max-width:700px){ .baul-kpis{grid-template-columns:1fr 1fr} .baul-descarga{flex-direction:column} }
+/* RH y cumplimiento legal */
+.legal{display:flex;flex-direction:column;gap:14px}
+.legal-sec{padding:18px 20px}
+.legal-grid{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:10px}
+.legal-grid .campo{display:flex;flex-direction:column;gap:4px;font-size:12.5px;color:var(--text-soft)}
+.legal-grid input{padding:8px 10px;border:1px solid var(--border-strong);background:var(--bg);color:var(--text);font:inherit;font-size:13.5px}
+.estado-legal{padding:4px 6px;border:1px solid var(--border-strong);background:var(--card);color:var(--text);font:inherit;font-size:12.5px}
+.estado-legal.listo{border-color:var(--bea-verde);color:var(--green)}
+.estado-legal.en_proceso{border-color:var(--warning)}
+.campo-mini.curp{width:190px;font-family:ui-monospace,Menlo,monospace;text-transform:uppercase}
+.campo-mini.curp.mal{border-color:var(--danger)}
+.aviso-texto{width:100%;box-sizing:border-box;margin-top:8px;padding:10px 12px;border:1px solid var(--border-strong);background:var(--bg);color:var(--text);font:inherit;font-size:13px;line-height:1.55}
+.protocolo{margin:8px 0 0;padding-left:20px;font-size:13.5px;line-height:1.7}
+.aviso-priv{max-width:680px;width:100%}
+.aviso-priv-texto{white-space:pre-wrap;font-size:13.5px;line-height:1.6;max-height:52vh;overflow-y:auto;padding:12px 14px;border:1px solid var(--border);background:var(--panel)}
+.cump-tabla td.ok{color:var(--green)}
+@media (max-width:760px){ .legal-grid{grid-template-columns:1fr} }

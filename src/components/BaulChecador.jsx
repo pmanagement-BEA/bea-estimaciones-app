@@ -1,7 +1,9 @@
 import { useEffect, useMemo, useState } from 'react'
 import { supabase } from '../lib/supabase'
-import { cargarChecadas, resumenPeriodo, csvJornada, csvRegistro, diaIso, sumarDias } from '../lib/checador'
-import { cargarJSZip, bajarArchivo } from '../lib/cargarModulo'
+import { cargarChecadas, resumenPeriodo, csvJornada, csvRegistro, diaIso, sumarDias, hhmm, horasDelDia, incidenciasDia } from '../lib/checador'
+import { cargarJSZip, cargarPDF, bajarArchivo } from '../lib/cargarModulo'
+import { cargarEmpresa, cargarCurps } from '../lib/rh'
+import { cargarGente } from '../lib/ausencias'
 import { toast } from './Toast'
 
 // Baúl del Checador: expediente de asistencia para una auditoría o un juicio laboral.
@@ -17,8 +19,8 @@ const aCsv = filas => {
   return '﻿' + [cab.join(','), ...filas.map(f => cab.map(k => celda(f[k])).join(','))].join('\n')
 }
 const carpeta = n => String(n || 'sin nombre').normalize('NFD').replace(/[̀-ͯ]/g, '').replace(/[^\w .-]+/g, '').trim()
-async function sha256(texto) {
-  const b = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(texto))
+async function sha256(contenido) {
+  const b = await crypto.subtle.digest('SHA-256', typeof contenido === 'string' ? new TextEncoder().encode(contenido) : contenido)
   return [...new Uint8Array(b)].map(x => x.toString(16).padStart(2, '0')).join('')
 }
 const fechaLarga = f => (f ? new Date(`${f}T12:00:00`).toLocaleDateString('es-MX', { day: 'numeric', month: 'short', year: 'numeric' }) : '—')
@@ -61,9 +63,13 @@ export default function BaulChecador({ yo }) {
     if (!elegidas.length) { toast('Elige al menos a una persona', true); return }
     setArmando(true)
     try {
-      const d = await cargarChecadas({ desde: rango.desde, hasta: rango.hasta })
+      const [d, empresa, curps, gente, JSZip, pdf] = await Promise.all([
+        cargarChecadas({ desde: rango.desde, hasta: rango.hasta }), cargarEmpresa(), cargarCurps(), cargarGente(), cargarJSZip(), cargarPDF(),
+      ])
       const nombres = Object.fromEntries(filas.map(r => [r.email, r.nombre]))
-      const JSZip = await cargarJSZip()
+      const puestos = Object.fromEntries(gente.map(g => [String(g.email).toLowerCase(), g.puesto || '']))
+      const patron = { razon_social: empresa.empresa_razon_social || '', rfc: empresa.empresa_rfc || '', registro_patronal: empresa.empresa_registro_patronal || '' }
+      const hH = ms => (ms / 3600000).toFixed(2)
       const zip = new JSZip()
       const archivos = []
       const poner = async (ruta, texto) => { zip.file(ruta, texto); archivos.push([ruta, await sha256(texto)]) }
@@ -72,23 +78,51 @@ export default function BaulChecador({ yo }) {
         const de = x => x.email === p.email
         const dir = carpeta(p.nombre)
         const r = resumenPeriodo(rango.desde, rango.hasta, d.checadas.filter(de), d.ediciones.filter(de), Date.now(), (d.ausencias || []).filter(de))
+        const trabajador = { nombre: p.nombre, curp: curps?.[p.email] || '', puesto: puestos[p.email] || '', correo: p.email, area: p.area || '', estado: p.activo ? 'Activo' : 'Baja' }
+        const dias = [...r.dias].reverse().map(x => ({
+          fecha: x.fecha, tipo_dia: x.tipo, entrada: x.entrada ? hhmm(x.entrada) : '', salida: x.salida && x.salida !== 'ahora' ? hhmm(x.salida) : '',
+          horas: +hH(x.ms), horas_normales: +hH(horasDelDia(x).normales), horas_extra: +hH(horasDelDia(x).extra),
+          franjas: x.franjas.map(f => ({ entrada: hhmm(f.entrada), salida: f.salida ? hhmm(f.salida) : '' })), incidencias: incidenciasDia(x),
+        }))
         await poner(`${dir}/jornada.csv`, csvJornada(r.dias, p.nombre, p.email))
+        // JSON (formato electrónico que pide la STPS) con patrón, trabajador, días, eventos, correcciones y ausencias
+        await poner(`${dir}/registro_jornada.json`, JSON.stringify({ patron, trabajador, periodo: rango, generado: new Date().toISOString(), dias,
+          eventos: (d.eventos || []).filter(de), correcciones: (d.correcciones || []).filter(de), ausencias: (d.ausencias || []).filter(de) }, null, 2))
+        // PDF imprimible del registro de jornada
+        const doc = new pdf.jsPDF({ orientation: 'landscape', unit: 'pt', format: 'letter' })
+        doc.setFontSize(13); doc.text('Registro de jornada', 40, 40)
+        doc.setFontSize(9)
+        doc.text(`Patrón: ${patron.razon_social || '[razón social pendiente]'} · RFC: ${patron.rfc || '—'} · Registro patronal: ${patron.registro_patronal || '—'}`, 40, 58)
+        doc.text(`Trabajador: ${trabajador.nombre} · CURP: ${trabajador.curp || '—'} · Puesto: ${trabajador.puesto || '—'} · ${trabajador.estado}`, 40, 72)
+        doc.text(`Periodo: ${rango.desde} a ${rango.hasta} · Generado: ${new Date().toLocaleString('es-MX', { timeZone: 'America/Monterrey' })} · Fundamento: LFT art. 132 fr. XXXIV y art. 804`, 40, 86)
+        pdf.autoTable(doc, {
+          startY: 98, styles: { fontSize: 7.5, cellPadding: 2.5 }, headStyles: { fillColor: [17, 17, 17] },
+          head: [['Fecha', 'Tipo de día', 'Entrada', 'Salida', 'Horas', 'Normales', 'Extra', 'Franjas (descansos entre ellas)', 'Incidencias']],
+          body: dias.map(x => [x.fecha, x.tipo_dia, x.entrada, x.salida, x.horas.toFixed(2), x.horas_normales.toFixed(2), x.horas_extra.toFixed(2), x.franjas.map(f => `${f.entrada}-${f.salida}`).join(' '), x.incidencias.join('; ')]),
+        })
+        const tot = dias.reduce((t, x) => ({ h: t.h + x.horas, e: t.e + x.horas_extra }), { h: 0, e: 0 })
+        doc.text(`Total: ${tot.h.toFixed(2)} h · horas extra: ${tot.e.toFixed(2)} h · ${dias.filter(x => x.horas > 0).length} días con registro`, 40, (doc.lastAutoTable?.finalY || 110) + 16)
+        const bin = new Uint8Array(doc.output('arraybuffer'))
+        zip.file(`${dir}/registro_jornada.pdf`, bin); archivos.push([`${dir}/registro_jornada.pdf`, await sha256(bin)])
         await poner(`${dir}/registro_eventos.csv`, csvRegistro((d.eventos || []).filter(de), nombres))
         await poner(`${dir}/correcciones.csv`, aCsv((d.correcciones || []).filter(de)))
         await poner(`${dir}/ausencias.csv`, aCsv((d.ausencias || []).filter(de)))
-        indice.push({ persona: p.nombre, correo: p.email, area: p.area || '', estado: p.activo ? 'Activo' : 'Baja', dias_con_registro: p.dias, eventos: p.eventos, primer_registro: p.primer_registro || '', ultimo_registro: p.ultimo_registro || '', cadena_integra: p.cadena_integra === false ? 'NO' : 'sí', carpeta: dir })
+        indice.push({ persona: p.nombre, curp: trabajador.curp, puesto: trabajador.puesto, correo: p.email, area: p.area || '', estado: p.activo ? 'Activo' : 'Baja', dias_con_registro: p.dias, eventos: p.eventos, primer_registro: p.primer_registro || '', ultimo_registro: p.ultimo_registro || '', cadena_integra: p.cadena_integra === false ? 'NO' : 'sí', carpeta: dir })
       }
       await poner('INDICE.csv', aCsv(indice))
       const generado = new Date().toLocaleString('es-MX', { timeZone: 'America/Monterrey' })
       const leeme = [
         'EXPEDIENTE DE CONTROL DE ASISTENCIA · Bioconstrucción y Energía Alternativa (BEA)',
+        `Patrón: ${patron.razon_social || '[razón social pendiente]'} · RFC: ${patron.rfc || '—'} · Registro patronal: ${patron.registro_patronal || '—'}`,
         `Periodo: ${rango.desde} a ${rango.hasta} · Personas: ${elegidas.length} · Generado: ${generado} (hora de Monterrey) por ${yo}`,
         motivo.trim() ? `Motivo: ${motivo.trim()}` : '',
         '',
         'Fundamento: Ley Federal del Trabajo art. 804 fr. III (conservación de controles de asistencia: último año de la relación laboral y un año después) y art. 132 fr. XXXIV (registro electrónico de inicio y fin de jornada, vigente desde el 1 de enero de 2027).',
         '',
         'Contenido por persona:',
-        '- jornada.csv: cada día con entrada, salida, horas, horas esperadas, diferencia, franjas y si hubo corrección.',
+        '- registro_jornada.pdf: el registro de jornada imprimible, con datos del patrón y del trabajador (nombre, CURP, puesto).',
+        '- registro_jornada.json: el mismo registro en formato electrónico (JSON), para entregarlo a la autoridad.',
+        '- jornada.csv: cada día con entrada, salida, horas, horas normales, horas extra, descansos (franjas) e incidencias.',
         '- registro_eventos.csv: cada entrada, salida y corrección con la hora del servidor, origen, ubicación (si la persona la autorizó), dispositivo, quién la registró y su sello (hash SHA-256 encadenado con el evento anterior).',
         '- correcciones.csv: solicitudes de corrección con su motivo y quién las aprobó o rechazó.',
         '- ausencias.csv: vacaciones, permisos e incapacidades del periodo.',

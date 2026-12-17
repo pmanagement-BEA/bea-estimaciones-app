@@ -11,6 +11,7 @@ import BarraLateral from './components/BarraLateral'
 import Toast from './components/Toast'
 import ChecadaObligatoria from './components/ChecadaObligatoria'
 import AvisoSobreTope from './components/AvisoSobreTope'
+import AvisoPrivacidad from './components/AvisoPrivacidad'
 import GuardiaProyecto from './components/GuardiaProyecto'
 import Login from './pages/Login'
 
@@ -42,6 +43,7 @@ const Finanzas = lazyRecarga(() => import('./pages/Finanzas'))
 const ReporteCx = lazyRecarga(() => import('./pages/ReporteCx'))
 const Ayuda = lazyRecarga(() => import('./pages/Ayuda'))
 const AnunciosBandeja = lazyRecarga(() => import('./pages/Anuncios'))
+const RH = lazyRecarga(() => import('./pages/RH'))
 const IndicadoresHoras = lazyRecarga(() => import('./pages/IndicadoresHoras'))
 const LeedV5 = lazyRecarga(() => import('./pages/LeedV5'))
 
@@ -79,6 +81,7 @@ export default function App() {
       <Toast />
       <VersionNueva />
       {session && <AvisoSobreTope />}
+      {session && profile?.email && <AvisoPrivacidad email={profile.email.toLowerCase()} onSalir={signOut} />}
       {session && profile?.email && <ChecadaObligatoria email={profile.email.toLowerCase()} onSalir={signOut} />}
       <div className="app-cuerpo">
       {session && <BarraLateral />}
@@ -114,6 +117,7 @@ export default function App() {
         <Route path="/manual" element={<Navigate to="/ayuda?tab=manual" replace />} />
         <Route path="/ayuda" element={<PrivateRoute><Ayuda /></PrivateRoute>} />
         <Route path="/anuncios" element={<PrivateRoute><AnunciosBandeja /></PrivateRoute>} />
+        <Route path="/rh" element={<PrivateRoute><RH /></PrivateRoute>} />
         <Route path="*" element={<Navigate to="/" replace />} />
       </Routes>
       </Suspense>
