@@ -8,7 +8,7 @@ export const SECCIONES_ACCESO = [
   ['proyectos', 'Estimaciones'], ['proyecciones', 'Proyecciones'], ['leed-v5', 'LEED v5'], ['track', 'Track'], ['checador', 'Checador'], ['rh', 'RH'],
   ['dashboard', 'Dashboard'], ['indicadores', 'Indicadores'], ['directorio', 'Directorio'], ['ayuda', 'Help Desk'], ['reporte-cx', 'Reporte Cx'], ['manual', 'Manual'],
 ]
-const CLAVE = 'bea_secciones'
+const CLAVE = 'bea_secciones_v2' // v2: entró la sección RH (dic 2026); la lista vieja guardada no la tenía
 const claveDe = email => `${CLAVE}:${String(email || '').toLowerCase()}`
 
 export function seccionesGuardadas(email) {
