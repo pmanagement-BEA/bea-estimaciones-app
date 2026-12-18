@@ -64,8 +64,8 @@ export default function ProyeccionesProyecto() {
   const email = profile?.email?.toLowerCase() || ''
   // Maneja el proyecto (dueño, líder o coordinador): puede cambiar las proyecciones que quedaron sin dueño activo
   const manejaProyecto = profile?.role === 'coordinador' || project.user_id === profile?.id || gente.miembros.some(m => m.rol === 'lider' && String(m.email).toLowerCase() === email)
-  const esMiaF = f => puedeCambiar(f, email, gente.duenos, manejaProyecto)
   const misRoles = [...gente.miembros.filter(m => String(m.email).toLowerCase() === email).map(m => m.rol), ...(project.user_id === profile?.id ? ['lider'] : [])]
+  const esMiaF = f => puedeCambiar(f, email, gente.duenos, manejaProyecto, misRoles)
   const moneda = project.currency || 'MXN'
   const s = sumarProyecciones(filas)
   const futuras = filas.filter(f => f.mes >= hoy)
