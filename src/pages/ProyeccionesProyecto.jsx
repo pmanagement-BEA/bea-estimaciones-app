@@ -7,11 +7,13 @@ import { isReadOnlyRole } from '../lib/directorio'
 import { toast } from '../components/Toast'
 import GraficaProyecciones from '../components/GraficaProyecciones'
 import FormProyeccion from '../components/FormProyeccion'
+import GanttProyecciones from '../components/GanttProyecciones'
 import { fmtMoney } from '../utils/format'
 import { mesDelPeriodo } from '../utils/cierre'
 import {
   AREAS, COLOR_AREA, mesIso, sumarMeses, textoMes, mesFactura, rangoMeses, prepararProyecto,
   estimadoPorMes, conceptosPorEstimar, sumarProyecciones, estaCongelada, textoCongelamiento, quienProyecta, responsables, equipos,
+  duenosProyecciones, puedeCambiar, cargarDirectorioProyecciones,
 } from '../lib/proyecciones'
 
 const Chip = ({ area }) => (
@@ -28,7 +30,8 @@ export default function ProyeccionesProyecto() {
   const [project, setProject] = useState(null)
   const [filas, setFilas] = useState([])
   const [form, setForm] = useState(null)
-  const [gente, setGente] = useState({ nombrePorEmail: {}, lider: '' })
+  const [gente, setGente] = useState({ nombrePorEmail: {}, lider: '', duenos: new Map(), miembros: [] })
+  const [vista, setVista] = useState('gantt') // gantt | meses
   const ajeno = useAjeno(project, profile)
   const soloLectura = isReadOnlyRole(profile) || ajeno
   const hoy = mesIso(new Date())
@@ -38,10 +41,10 @@ export default function ProyeccionesProyecto() {
       supabase.from('projects').select('*, disciplines (*, concepts(*)), estimations (*, estimation_items(*))').eq('id', id).single(),
       supabase.from('proyecciones').select('*').eq('project_id', id).order('mes'),
       supabase.from('project_members').select('project_id, rol, email').eq('project_id', id),
-      supabase.from('directorio').select('nombre, email'),
+      cargarDirectorioProyecciones(supabase),
     ])
-    const nombrePorEmail = Object.fromEntries((di.data || []).filter(d => d.email).map(d => [d.email.toLowerCase(), d.nombre]))
-    if (!p.error) setGente({ nombrePorEmail, lider: responsables([p.data], mi.data || [], nombrePorEmail)[p.data.id], equipo: equipos([p.data], mi.data || [], nombrePorEmail)[p.data.id] })
+    const nombrePorEmail = Object.fromEntries(di.filter(d => d.email).map(d => [d.email.toLowerCase(), d.nombre]))
+    if (!p.error) setGente({ nombrePorEmail, duenos: duenosProyecciones(di), miembros: mi.data || [], lider: responsables([p.data], mi.data || [], nombrePorEmail)[p.data.id], equipo: equipos([p.data], mi.data || [], nombrePorEmail)[p.data.id] })
     if (p.error) { toast('No se pudo cargar el proyecto', true); return }
     setProject(p.data)
     setFilas(pr.error ? [] : pr.data || [])
@@ -58,6 +61,10 @@ export default function ProyeccionesProyecto() {
   })()
 
   if (!project) return <div className="main"><div className="spinner" /></div>
+  const email = profile?.email?.toLowerCase() || ''
+  // Maneja el proyecto (dueño, líder o coordinador): puede cambiar las proyecciones que quedaron sin dueño activo
+  const manejaProyecto = profile?.role === 'coordinador' || project.user_id === profile?.id || gente.miembros.some(m => m.rol === 'lider' && String(m.email).toLowerCase() === email)
+  const esMiaF = f => puedeCambiar(f, email, gente.duenos, manejaProyecto)
   const moneda = project.currency || 'MXN'
   const s = sumarProyecciones(filas)
   const futuras = filas.filter(f => f.mes >= hoy)
@@ -88,7 +95,7 @@ export default function ProyeccionesProyecto() {
         const delMes = filas.filter(f => f.mes === m).sort((x, y) => (x.tbd && !(+x.monto > 0)) - (y.tbd && !(+y.monto > 0)) || AREAS.indexOf(x.area) - AREAS.indexOf(y.area) || String(x.descripcion).localeCompare(String(y.descripcion), 'es', { numeric: true }))
         const sm = sumarProyecciones(delMes)
         const est = estimado[m] ? AREAS.reduce((x, a) => x + (estimado[m][a] || 0), 0) : 0
-        const editable = !soloLectura && !estaCongelada(m)
+        const editable = !soloLectura && !estaCongelada(m) && delMes.some(esMiaF)
         return (
           <div key={m} className="card mb-md">
             <div className="section-header" style={{ marginBottom: 8 }}>
@@ -112,10 +119,10 @@ export default function ProyeccionesProyecto() {
                         <td className="num">{f.tbd && !(+f.monto > 0) ? <span style={{ color: 'var(--warning)' }}>Por definir</span> : fmtMoney(f.monto, moneda)}</td>
                         <td style={{ fontSize: 11 }}>{mesCobro ? <span style={{ color: 'var(--green-dark)' }}>✓ Estimado en {textoMes(mesCobro)}</span> : f.concept_id ? <span style={{ color: 'var(--text-muted)' }}>Se sugiere en la estimación</span> : <span style={{ color: 'var(--text-soft)' }}>—</span>}</td>
                         <td style={{ fontSize: 11, color: 'var(--text-muted)' }}>{quienProyecta(f.creado_por, gente.nombrePorEmail)}</td>
-                        {editable && <td style={{ whiteSpace: 'nowrap' }}>
+                        {editable && <td style={{ whiteSpace: 'nowrap' }}>{esMiaF(f) && <>
                           <button className="btn btn-sm btn-outline" onClick={() => setForm({ id: f.id, mes: f.mes, concept_id: f.concept_id || '', area: f.area, descripcion: f.descripcion, monto: f.monto, tbd: f.tbd })}>Cambiar</button>{' '}
                           <button className="btn btn-sm btn-danger" onClick={() => borrar(f)}>✕</button>
-                        </td>}
+                        </>}</td>}
                       </tr>
                     )
                   })}
@@ -161,12 +168,21 @@ export default function ProyeccionesProyecto() {
         <GraficaProyecciones meses={meses} proyectado={s.porMes} estimado={estimado} moneda={moneda} hoy={hoy} />
       </div>
 
+      <div className="subpestanas" role="group" aria-label="Vista" style={{ marginBottom: 12 }}>
+        <button className={vista === 'gantt' ? 'activa' : ''} onClick={() => setVista('gantt')}>Gantt</button>
+        <button className={vista === 'meses' ? 'activa' : ''} onClick={() => setVista('meses')}>Por mes</button>
+      </div>
+      {vista === 'gantt' && (
+        <GanttProyecciones project={project} datos={datos} filas={filas} email={email} duenos={gente.duenos} manejaProyecto={manejaProyecto}
+          puedeAgregar={!soloLectura} nombrePorEmail={gente.nombrePorEmail} onCambio={cargar} />
+      )}
+
       {form && (
         <FormProyeccion key={form.id || 'nueva'} proyectos={[project]} inicial={{ ...form, project_id: id }} proyecciones={filas}
           onGuardado={() => { setForm(null); cargar() }} onCancelar={() => setForm(null)} />
       )}
 
-      {proximos.length === 0 && pasados.length === 0 ? (
+      {vista === 'meses' && (proximos.length === 0 && pasados.length === 0 ? (
         <div className="empty-state"><h3>Sin proyecciones</h3><p style={{ color: 'var(--text-muted)' }}>Agrega lo que se piensa cobrar en los meses que vienen.</p></div>
       ) : <>
         {proximos.length === 0 && <div className="empty-state"><h3>Sin proyecciones para los meses que vienen</h3></div>}
@@ -182,7 +198,7 @@ export default function ProyeccionesProyecto() {
             <div style={{ marginTop: 12 }}>{pasados.map(tarjetaMes)}</div>
           </details>
         )}
-      </>}
+      </>)}
     </div>
   )
 }
