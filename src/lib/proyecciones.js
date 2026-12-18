@@ -330,3 +330,16 @@ export async function exportarMesExcel(mes, filas, cargarExcelJS, bajarArchivo) 
   const buf = await wb.xlsx.writeBuffer()
   bajarArchivo(buf, `Proyecciones ${textoMes(mes)} (factura ${factura}).xlsx`, 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet')
 }
+
+// ── «Mis conceptos»: los del área de mi rol en el proyecto ──
+/** Área que le toca a cada rol del equipo del proyecto */
+export const AREA_ROL = { cx: 'Commissioning', me: 'Modelación', consultor: 'Consultoría' }
+/**
+ * ¿Es un concepto mío? Los del área de mi rol en ese proyecto (Cx → Commissioning, ME → Modelación, Consultor → Consultoría);
+ * si soy líder o coordinador del proyecto, todos; y siempre lo que yo proyecté. roles: mis roles en ese proyecto.
+ */
+export function esMiConcepto(f, roles = [], email = '', duenos = new Map()) {
+  if (roles.includes('lider') || roles.includes('coordinador')) return true
+  if (roles.some(r => AREA_ROL[r] === f.area)) return true
+  return esMia(f, email, duenos)
+}

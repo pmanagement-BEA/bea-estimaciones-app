@@ -65,6 +65,7 @@ export default function ProyeccionesProyecto() {
   // Maneja el proyecto (dueño, líder o coordinador): puede cambiar las proyecciones que quedaron sin dueño activo
   const manejaProyecto = profile?.role === 'coordinador' || project.user_id === profile?.id || gente.miembros.some(m => m.rol === 'lider' && String(m.email).toLowerCase() === email)
   const esMiaF = f => puedeCambiar(f, email, gente.duenos, manejaProyecto)
+  const misRoles = [...gente.miembros.filter(m => String(m.email).toLowerCase() === email).map(m => m.rol), ...(project.user_id === profile?.id ? ['lider'] : [])]
   const moneda = project.currency || 'MXN'
   const s = sumarProyecciones(filas)
   const futuras = filas.filter(f => f.mes >= hoy)
@@ -174,7 +175,7 @@ export default function ProyeccionesProyecto() {
       </div>
       {vista === 'gantt' && (
         <GanttProyecciones project={project} datos={datos} filas={filas} email={email} duenos={gente.duenos} manejaProyecto={manejaProyecto}
-          puedeAgregar={!soloLectura} nombrePorEmail={gente.nombrePorEmail} onCambio={cargar} />
+          misRoles={misRoles} puedeAgregar={!soloLectura} nombrePorEmail={gente.nombrePorEmail} onCambio={cargar} />
       )}
 
       {form && (
