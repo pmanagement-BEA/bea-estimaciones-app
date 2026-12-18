@@ -13,8 +13,9 @@ export function BuscadorProyecto({ proyectos, valor, alElegir, placeholder = 'Pr
   const lista = useMemo(() => {
     const q = sinAcentos(txt)
     const activos = proyectos.filter(p => p.activo)
-    if (!q) return activos.slice(0, 40)
-    return activos.filter(p => sinAcentos(`${p.nombre} ${p.cliente}`).includes(q)).slice(0, 40)
+    // Sin tope: la lista se desplaza, y cortarla escondía los proyectos después del 40
+    if (!q) return activos
+    return activos.filter(p => sinAcentos(`${p.nombre} ${p.cliente}`).includes(q))
   }, [txt, proyectos])
   return (
     <div className="buscador-trk">
