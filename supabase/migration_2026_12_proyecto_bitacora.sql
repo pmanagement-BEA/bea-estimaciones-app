@@ -29,8 +29,10 @@ create policy "proyecto_bitacora: el equipo agrega notas" on proyecto_bitacora f
 
 create or replace function public.bitacora(p_project uuid, p_tipo text, p_titulo text, p_detalle jsonb default '{}'::jsonb)
 returns void language sql security definer set search_path = public as $$
+  -- Si el proyecto ya no existe (se está borrando en cascada), no se anota: si no, el borrado truena por la llave
   insert into proyecto_bitacora (project_id, tipo, titulo, detalle, hecho_por)
-  values (p_project, p_tipo, p_titulo, coalesce(p_detalle, '{}'::jsonb), coalesce(public.my_email(), 'sistema'));
+  select p_project, p_tipo, p_titulo, coalesce(p_detalle, '{}'::jsonb), coalesce(public.my_email(), 'sistema')
+   where exists (select 1 from projects where id = p_project);
 $$;
 revoke all on function public.bitacora(uuid, text, text, jsonb) from public, anon, authenticated;
 
