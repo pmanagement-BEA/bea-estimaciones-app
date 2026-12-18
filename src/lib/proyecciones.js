@@ -258,8 +258,13 @@ export function duenosProyecciones(directorio = []) {
 export const duenoDe = (f, duenos) => { const c = String(f?.creado_por || '').trim(); return duenos.get(c) || duenos.get(c.toLowerCase()) || '' }
 /** ¿La proyectó esta persona? */
 export const esMia = (f, email, duenos) => !!email && (duenoDe(f, duenos) === email.toLowerCase() || String(f?.creado_por || '').trim().toLowerCase() === email.toLowerCase())
-/** ¿La puede cambiar? La suya; o, si quedó sin dueño, quien maneja el proyecto (dueño, líder o coordinador). */
-export const puedeCambiar = (f, email, duenos, manejaProyecto) => esMia(f, email, duenos) || (!duenoDe(f, duenos) && !!manejaProyecto)
+/**
+ * ¿La puede cambiar? La suya; la de su área en el equipo del proyecto (Cx → Commissioning…; líder o dueño, todas);
+ * o, si quedó sin dueño, quien maneja el proyecto. Misma regla que public.es_mi_proyeccion(creado_por, project_id, area).
+ * roles: mis roles en ese proyecto (con 'lider' si soy el dueño).
+ */
+export const puedeCambiar = (f, email, duenos, manejaProyecto, roles = []) => esMia(f, email, duenos) || (!duenoDe(f, duenos) && !!manejaProyecto)
+  || roles.includes('lider') || roles.includes('coordinador') || roles.some(r => AREA_ROL[r] === f.area)
 /** Directorio con la hoja de cada quien; si falta la migración, sin la hoja */
 export async function cargarDirectorioProyecciones(supabase) {
   const r = await supabase.from('directorio').select('nombre, email, activo, hoja_proyecciones')

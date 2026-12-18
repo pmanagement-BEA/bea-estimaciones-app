@@ -12,12 +12,13 @@ const corto = v => `$${Math.round(v).toLocaleString('es-MX')}`
 const sinMonto = f => f.tbd && !(+f.monto > 0)
 const mensaje = e => (/proyecciones_concepto_mes/.test(e.message) ? 'Ese concepto ya está proyectado en ese mes'
   : /congeladas/.test(e.message) ? e.message
-  : /row-level security|permission/i.test(e.message) ? 'Solo quien hizo la proyección la puede cambiar' : e.message)
+  : /row-level security|permission/i.test(e.message) ? 'Solo quien la proyectó, el de su área o el líder del proyecto la pueden cambiar' : e.message)
 
 /**
  * Gantt de proyecciones de un proyecto: un renglón por concepto y una columna por mes.
  * Clic en un mes vacío para proyectar el concepto; arrastra tu proyección a otro mes para moverla; clic en ella para
- * cambiar el monto o quitarla. Lo que proyectó otra persona se ve rayado y no se puede tocar (solo quien la proyectó la cambia).
+ * cambiar el monto o quitarla. Lo que no te toca se ve rayado y no se puede tocar: cambia una proyección quien la proyectó, quien tiene
+ * su área en el equipo (Cx → Commissioning…) o el líder del proyecto.
  */
 export default function GanttProyecciones({ project, datos, filas, email, duenos, manejaProyecto, misRoles = [], puedeAgregar, nombrePorEmail, onCambio }) {
   const hoy = mesIso(new Date())
@@ -34,7 +35,7 @@ export default function GanttProyecciones({ project, datos, filas, email, duenos
   const porEstimar = useMemo(() => new Map(conceptosPorEstimar(project, datos.disciplines, datos.estimations).map(x => [x.concept.id, x.porEstimar])), [project, datos])
   const rates = useMemo(() => projectRates(project), [project])
 
-  const editable = f => puedeCambiar(f, email, duenos, manejaProyecto)
+  const editable = f => puedeCambiar(f, email, duenos, manejaProyecto, misRoles)
   // "Solo lo mío": los conceptos del área de mi rol en el proyecto (Cx → Commissioning…), o todos si soy líder
   const rolesTxt = misRoles.join('|') // texto estable para los memos (el arreglo cambia en cada render)
   const todoElProyecto = misRoles.includes('lider') || misRoles.includes('coordinador')
@@ -130,7 +131,7 @@ export default function GanttProyecciones({ project, datos, filas, email, duenos
               onDragStart={mueve ? e => { e.dataTransfer.effectAllowed = 'move'; e.dataTransfer.setData('text/plain', f.id); setArrastrando(f) } : undefined}
               onDragEnd={() => { setArrastrando(null); setSobre('') }}
               onClick={e => { e.stopPropagation(); if (mueve) setEditando({ id: f.id, concept: r.concept, area: f.area, descripcion: f.descripcion, mes: f.mes, monto: f.monto, tbd: f.tbd }) }}
-              title={`${sinMonto(f) ? 'Por definir' : fmtMoney(f.monto, moneda)} · proyectó ${quien(f) || '—'}${mueve ? ' · clic para cambiar, arrastra para mover de mes' : mia ? ' · mes congelado' : ' · solo quien la proyectó la puede cambiar'}${!duenoDe(f, duenos) && mia ? ' (sin dueño activo: la puede cambiar el líder)' : ''}`}>
+              title={`${sinMonto(f) ? 'Por definir' : fmtMoney(f.monto, moneda)} · proyectó ${quien(f) || '—'}${mueve ? ' · clic para cambiar, arrastra para mover de mes' : mia ? ' · mes congelado' : ' · la cambian quien la proyectó, el de su área o el líder'}${!duenoDe(f, duenos) && mia ? ' (sin dueño activo: la puede cambiar el líder)' : ''}`}>
               {sinMonto(f) ? 'Por definir' : corto(f.monto)}
             </div>
           )
@@ -154,7 +155,7 @@ export default function GanttProyecciones({ project, datos, filas, email, duenos
       </div>
       <div className="gantt-leyenda">
         {AREAS.map(a => <span key={a}><i style={{ background: COLOR_AREA[a] }} />{a}</span>)}
-        <span><i className="rayas" />De otra persona (solo la ve)</span>
+        <span><i className="rayas" />De otra área o persona (solo la ves)</span>
         <span className="verde">✓ Estimado (enviado)</span>
         <span>🔒 Mes congelado</span>
         {puedeAgregar && <span className="ayuda">Clic en un mes vacío para proyectar · arrastra tu proyección para moverla de mes · clic en ella para cambiar el monto</span>}
@@ -163,7 +164,7 @@ export default function GanttProyecciones({ project, datos, filas, email, duenos
       {editando && (
         <div className="gantt-editor">
           <strong>{editando.concept ? `${editando.concept.key} ${editando.concept.description}` : editando.descripcion}</strong>
-          <span className="ayuda">{editando.nuevo ? 'Nueva proyección' : 'Tu proyección'}</span>
+          <span className="ayuda">{editando.nuevo ? 'Nueva proyección' : 'Cambiar proyección'}</span>
           <select value={editando.mes} onChange={e => setEditando(x => ({ ...x, mes: e.target.value }))} aria-label="Mes">
             {rangoMeses(hoy, sumarMeses(hoy, 18)).filter(m => !estaCongelada(m)).map(m => <option key={m} value={m}>{textoMes(m)}</option>)}
           </select>
