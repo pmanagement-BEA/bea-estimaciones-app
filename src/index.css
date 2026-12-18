@@ -2258,3 +2258,35 @@ body{letter-spacing:-.005em}
 .gantt-barra.ajena{background:repeating-linear-gradient(135deg,color-mix(in srgb,var(--area) 16%,var(--card)) 0 5px,var(--card) 5px 10px);color:var(--text-soft);border-left-style:dashed;cursor:default}
 .gantt-est{font-size:10.5px;font-weight:700;color:var(--green-dark);text-align:right;white-space:nowrap;padding:0 4px}
 .gantt-tabla tfoot td{border-top:2px solid var(--border-strong);font-variant-numeric:tabular-nums}
+
+/* Motivos de horas sobre el 80 % (Track → Horas extra) */
+.barra-motivo{display:grid;grid-template-columns:minmax(0,1fr) 120px 32px;gap:10px;align-items:center;font-size:12.5px;padding:4px 0;color:var(--text)}
+.barra-motivo .txt{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.barra-motivo .pista{height:8px;background:var(--surface-2);border-radius:99px;overflow:hidden}
+.barra-motivo .pista i{display:block;height:100%;background:var(--warning)}
+.barra-motivo b{text-align:right;font-variant-numeric:tabular-nums}
+
+/* Nota obligatoria por desfase entre estimación y proyección */
+.nota-desfase{max-width:640px}
+.desfase-cifras{display:grid;grid-template-columns:repeat(3,1fr);gap:10px;margin-bottom:12px}
+.desfase-cifras div{background:var(--panel);border:1px solid var(--border);padding:8px 10px;display:flex;flex-direction:column;gap:2px}
+.desfase-cifras span{font-size:11px;color:var(--text-muted);text-transform:uppercase;letter-spacing:.04em}
+.desfase-cifras b{font-size:16px;color:var(--text);font-variant-numeric:tabular-nums}
+.desfase-cifras .menos b,.desfases-proy .menos{color:var(--danger)}
+.desfase-cifras .mas b,.desfases-proy .mas{color:var(--green-dark)}
+.contador-palabras{font-size:12px;color:var(--green-dark);text-align:right;margin-top:4px}
+.contador-palabras.falta{color:var(--warning)}
+.desfases-proy .desfase-item{border-top:1px solid var(--border);padding:8px 0}
+.desfases-proy summary{cursor:pointer;display:flex;flex-wrap:wrap;gap:4px 12px;align-items:baseline;font-size:13px;color:var(--text)}
+.desfases-proy summary .cifras{font-size:12px;color:var(--text-soft)}
+.desfases-proy .nota{white-space:pre-wrap;font-size:13px;color:var(--text);background:var(--panel);padding:10px 12px;margin:8px 0}
+.gantt-tabla.detalle .gantt-celda{min-width:200px;width:200px;height:52px}
+.gantt-tabla.detalle .gantt-barra{display:flex;flex-direction:column;align-items:flex-end;font-size:12px;padding:5px 8px}
+.gantt-barra .quien{font-size:10.5px;font-weight:500;color:var(--text-soft)}
+.gantt-tabla th .sub{font-size:10px;font-weight:500;color:var(--text-muted);text-transform:none;letter-spacing:0}
+.gantt-lista{padding:0}
+.gantt-lista-cab{display:flex;align-items:baseline;gap:12px;width:100%;padding:12px 16px;background:none;border:0;cursor:pointer;text-align:left;color:var(--text);font:inherit}
+.gantt-lista-cab .nombre{font-weight:700;font-size:13.5px}
+.gantt-lista-cab .sub{font-size:12px;color:var(--text-muted)}
+.gantt-lista-cab .total{margin-left:auto;font-size:12px;color:var(--text-soft);font-variant-numeric:tabular-nums}
+.gantt-lista .gantt-proy,.gantt-lista > .card{margin:0 12px 12px;border:0;box-shadow:none}

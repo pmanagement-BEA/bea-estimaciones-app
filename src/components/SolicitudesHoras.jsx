@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useState } from 'react'
 import { useSearchParams } from 'react-router-dom'
 import { toast } from './Toast'
-import { cargarSolicitudes, resolverSolicitud, cancelarSolicitud, apruebaHoras, ESTADOS_SOLICITUD, fmtH, cargarAvisosSobreTope, enteradoSobreTope } from '../lib/topes'
+import { cargarSolicitudes, resolverSolicitud, cancelarSolicitud, apruebaHoras, ESTADOS_SOLICITUD, fmtH, cargarAvisosSobreTope, enteradoSobreTope, cargarMotivosHoras } from '../lib/topes'
 import { descargarTexto } from '../lib/checador'
 
 const cuando = t => (t ? new Date(t).toLocaleString('es-MX', { timeZone: 'America/Monterrey', day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' }) : '')
@@ -53,6 +53,51 @@ function PorAprobar({ s, nombres, alResolver }) {
  * Horas extra: lo que me toca aprobar, mis solicitudes y el registro completo (quién pidió, cuánto, para qué,
  * quién decidió y cuándo). Exportable a CSV.
  */
+/** Motivos de horas sobre el 80 % del tope: cuántas veces sale cada motivo, por proyecto y la lista (para análisis). */
+function MotivosHoras({ nombres }) {
+  const [lista, setLista] = useState(undefined)
+  const [meses, setMeses] = useState(6)
+  useEffect(() => { cargarMotivosHoras().then(setLista) }, [])
+  const desde = new Date(); desde.setMonth(desde.getMonth() - meses)
+  const filas = (lista || []).filter(m => new Date(m.creado_en) >= desde)
+  const contar = f => { const c = new Map(); for (const m of filas) { const k = f(m); c.set(k, (c.get(k) || 0) + 1) } return [...c.entries()].sort((a, b) => b[1] - a[1]) }
+  if (lista === undefined) return <div className="vacio-chk">Cargando…</div>
+  if (lista === null) return <div className="vacio-chk">Falta correr <code>supabase/migration_2026_12_desfases_y_motivos.sql</code>.</div>
+  const porMotivo = contar(m => m.motivo)
+  const porProyecto = contar(m => m.projects?.name || '—').slice(0, 10)
+  const max = Math.max(1, ...porMotivo.map(x => x[1]))
+  const csv = () => descargarTexto(['Fecha,Persona,Proyecto,Concepto,Motivo,Comentario,Horas usadas,Tope,%'].concat(filas.map(m => [cuando(m.creado_en), nombres[m.email] || m.email, m.projects?.name, `${m.concepts?.key || ''} ${m.concepts?.description || ''}`, m.motivo, m.comentario, m.usadas, m.tope, m.pct].map(v => `"${String(v ?? '').replace(/"/g, '""')}"`).join(','))).join('\n'), 'motivos-horas.csv')
+  return (
+    <div className="motivos-horas">
+      <div className="filtros-rh" style={{ marginBottom: 12 }}>
+        {[3, 6, 12].map(n => <button key={n} className={meses === n ? 'activo' : ''} onClick={() => setMeses(n)}>Últimos {n} meses</button>)}
+        <button onClick={csv} disabled={!filas.length}>⬇ CSV</button>
+      </div>
+      {!filas.length ? <div className="vacio-chk">Nadie ha registrado motivos en este periodo.</div> : <>
+        <div className="grid-2" style={{ gap: 16, marginBottom: 16 }}>
+          <div className="card"><div className="section-title" style={{ marginBottom: 10 }}>Por motivo ({filas.length})</div>
+            {porMotivo.map(([k, n]) => <div key={k} className="barra-motivo"><span className="txt">{k}</span><span className="pista"><i style={{ width: `${(n / max) * 100}%` }} /></span><b>{n}</b></div>)}
+          </div>
+          <div className="card"><div className="section-title" style={{ marginBottom: 10 }}>Proyectos con más avisos</div>
+            {porProyecto.map(([k, n]) => <div key={k} className="barra-motivo"><span className="txt">{k}</span><span /><b>{n}</b></div>)}
+          </div>
+        </div>
+        <div className="table-wrap">
+          <table className="tabla-chk">
+            <thead><tr><th>Fecha</th><th>Persona</th><th>Proyecto · concepto</th><th>Motivo</th><th className="num">Usadas / tope</th></tr></thead>
+            <tbody>{filas.slice(0, 300).map(m => (
+              <tr key={m.id}><td>{cuando(m.creado_en)}</td><td>{nombres[m.email] || m.email}</td>
+                <td><b>{m.concepts?.key}</b> {m.concepts?.description}<div className="sub">{m.projects?.name}</div></td>
+                <td>{m.motivo}{m.comentario ? <div className="sub">“{m.comentario}”</div> : null}</td>
+                <td className="num">{fmtH(+m.usadas)} / {fmtH(+m.tope)}{m.pct != null ? <div className="sub">{Math.round(+m.pct)} %</div> : null}</td></tr>
+            ))}</tbody>
+          </table>
+        </div>
+      </>}
+    </div>
+  )
+}
+
 /** Avisos de horas sobre el tope: lo que mi gente registró en conceptos sin horas y por qué. */
 function SobreTope({ email, nombres }) {
   const [lista, setLista] = useState(undefined)
@@ -144,11 +189,13 @@ export default function SolicitudesHoras({ email, gente = [] }) {
         <button className={vista === 'mias' ? 'activo' : ''} onClick={() => setVista('mias')}>Mis solicitudes</button>
         <button className={vista === 'registro' ? 'activo' : ''} onClick={() => setVista('registro')}>Registro ({registro.length})</button>
         <button className={vista === 'sobretope' ? 'activo' : ''} onClick={() => setVista('sobretope')}>Sobre el tope</button>
+        <button className={vista === 'motivos' ? 'activo' : ''} onClick={() => setVista('motivos')}>Motivos (80 %+)</button>
         <button className="btn btn-ghost btn-sm" onClick={exportar} disabled={!registro.length} style={{ marginLeft: 'auto' }}>⬇ Excel (CSV)</button>
       </div>
       <p className="ayuda" style={{ marginTop: 0 }}>Cuando un concepto llega a su tope de horas, quien lo trabaja pide más desde Registrar (botón “Pedir más horas”). Le llega al coordinador del proyecto (o a su jefe directo); al aprobar, las horas se suman al tope. Todo queda aquí y en la bitácora del proyecto.</p>
 
       {vista === 'sobretope' && <SobreTope email={email} nombres={nombres} />}
+      {vista === 'motivos' && <MotivosHoras nombres={nombres} />}
       {vista === 'aprobar' && (porAprobar.length === 0 ? <div className="vacio-chk">No tienes solicitudes de horas por aprobar. 🎉</div>
         : porAprobar.map(s => <PorAprobar key={s.id} s={s} nombres={nombres} alResolver={cargar} />))}
 

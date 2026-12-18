@@ -193,6 +193,38 @@ export async function avisosSobreTopePorVer(email) {
 export async function revisarSobreTope(conceptId) {
   if (!conceptId) return true
   const e = await estadoTope(conceptId)
-  if (!e || !e.topado || e.coordinador || e.avisado_hoy || e.modo === 'bloqueo') return true
-  return new Promise(resolve => window.dispatchEvent(new CustomEvent('bea:sobretope', { detail: { conceptId, estado: e, resolve } })))
+  if (!e) return true
+  const pct = e.pct != null ? +e.pct : e.tope > 0 ? (+e.usadas / +e.tope) * 100 : null
+  // Al pasar el 80 %: motivo de la lista una vez por concepto y mes (si ya corrió la migración que lo guarda)
+  const pideMotivo = 'motivo_mes' in e && pct != null && pct >= 80 && !e.motivo_mes && !(e.topado && e.modo === 'bloqueo')
+  // En su tope (modo aviso): mensaje obligatorio que le llega al coordinador, una vez al día
+  const pideAviso = e.topado && !e.coordinador && !e.avisado_hoy && e.modo !== 'bloqueo'
+  if (!pideMotivo && !pideAviso) return true
+  return new Promise(resolve => window.dispatchEvent(new CustomEvent('bea:sobretope', { detail: { conceptId, estado: { ...e, pct }, resolve, pideMotivo, pideAviso } })))
+}
+
+// ── Motivos de horas sobre el 80 % del tope (para estadística) ──
+export const MOTIVOS_HORAS = [
+  'Cambios o alcance adicional pedido por el cliente',
+  'Retrabajo por comentarios del cliente o del revisor (GBCI, USGBC, IFI)',
+  'Información incompleta o tardía del cliente o contratista',
+  'Más reuniones, visitas o llamadas de las previstas',
+  'El proyecto o la obra se alargó (más meses de seguimiento)',
+  'Pruebas o visitas repetidas por fallas en sitio',
+  'Mayor complejidad técnica de la estimada',
+  'Horas de la propuesta subestimadas',
+  'Personal nuevo o curva de aprendizaje',
+  'Cambio de responsable o coordinación interna',
+  'Problemas con software o plataformas (LEED Online, modelación)',
+  'Otro (explica)',
+]
+export async function registrarMotivoHoras(conceptId, motivo, comentario) {
+  const { error } = await supabase.rpc('registrar_motivo_horas', { p_concept: conceptId, p_motivo: motivo, p_comentario: comentario || '' })
+  if (error) throw error
+}
+/** Motivos registrados que puedo ver (míos, de mis proyectos como coordinador o todos si veo todo Track). null si falta la migración. */
+export async function cargarMotivosHoras() {
+  const { data, error } = await supabase.from('motivos_horas').select('*, concepts(key, description), projects(name)').order('creado_en', { ascending: false }).limit(2000)
+  if (error) return null
+  return data || []
 }

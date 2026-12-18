@@ -20,11 +20,16 @@ const mensaje = e => (/proyecciones_concepto_mes/.test(e.message) ? 'Ese concept
  * cambiar el monto o quitarla. Lo que no te toca se ve rayado y no se puede tocar: cambia una proyección quien la proyectó, quien tiene
  * su área en el equipo (Cx → Commissioning…) o el líder del proyecto.
  */
-export default function GanttProyecciones({ project, datos, filas, email, duenos, manejaProyecto, misRoles = [], puedeAgregar, nombrePorEmail, onCambio }) {
+export default function GanttProyecciones({ project, datos, filas, email, duenos, manejaProyecto, misRoles = [], puedeAgregar, nombrePorEmail, onCambio, soloMioInicial = false, vistaInicial = 12, sinTitulo = false }) {
   const hoy = mesIso(new Date())
-  const [desde, setDesde] = useState(() => sumarMeses(hoy, -2))
-  const meses = useMemo(() => rangoMeses(desde, sumarMeses(desde, 11)), [desde])
-  const [soloMio, setSoloMio] = useState(false)
+  // Vista anual (12 meses) o detalle de 3 meses (celdas anchas con monto completo, quién proyectó y lo estimado)
+  const [zoom, setZoom] = useState(vistaInicial)
+  const inicio = z => (z === 3 ? hoy : sumarMeses(hoy, -2))
+  const [desde, setDesde] = useState(() => inicio(vistaInicial))
+  const meses = useMemo(() => rangoMeses(desde, sumarMeses(desde, zoom - 1)), [desde, zoom])
+  const paso = zoom === 3 ? 1 : 3
+  const cambiarZoom = z => { setZoom(z); setDesde(inicio(z)) }
+  const [soloMio, setSoloMio] = useState(soloMioInicial)
   const [editando, setEditando] = useState(null) // { id?, concept, area, descripcion, mes, monto, tbd }
   const [arrastrando, setArrastrando] = useState(null) // proyección que se arrastra
   const [sobre, setSobre] = useState('')
@@ -120,7 +125,7 @@ export default function GanttProyecciones({ project, datos, filas, email, duenos
         onDragOver={puedeSoltar(r, m) ? e => { e.preventDefault(); if (sobre !== k) setSobre(k) } : undefined}
         onDragLeave={() => sobre === k && setSobre('')}
         onDrop={puedeSoltar(r, m) ? e => { e.preventDefault(); mover(arrastrando, m) } : undefined}>
-        {est > 0.5 && <div className="gantt-est" title={`Estimado en ${textoMes(m)}: ${fmtMoney(est, moneda)}`}>✓ {corto(est)}</div>}
+        {est > 0.5 && <div className="gantt-est" title={`Estimado en ${textoMes(m)}: ${fmtMoney(est, moneda)}`}>✓ {zoom === 3 ? `Estimado ${fmtMoney(est, moneda)}` : corto(est)}</div>}
         {aqui.map(f => {
           const mia = editable(f)
           const mueve = mia && !congelada && puedeAgregar
@@ -132,7 +137,8 @@ export default function GanttProyecciones({ project, datos, filas, email, duenos
               onDragEnd={() => { setArrastrando(null); setSobre('') }}
               onClick={e => { e.stopPropagation(); if (mueve) setEditando({ id: f.id, concept: r.concept, area: f.area, descripcion: f.descripcion, mes: f.mes, monto: f.monto, tbd: f.tbd }) }}
               title={`${sinMonto(f) ? 'Por definir' : fmtMoney(f.monto, moneda)} · proyectó ${quien(f) || '—'}${mueve ? ' · clic para cambiar, arrastra para mover de mes' : mia ? ' · mes congelado' : ' · la cambian quien la proyectó, el de su área o el líder'}${!duenoDe(f, duenos) && mia ? ' (sin dueño activo: la puede cambiar el líder)' : ''}`}>
-              {sinMonto(f) ? 'Por definir' : corto(f.monto)}
+              {sinMonto(f) ? 'Por definir' : zoom === 3 ? fmtMoney(f.monto, moneda) : corto(f.monto)}
+              {zoom === 3 && <span className="quien">{quien(f) || '—'}</span>}
             </div>
           )
         })}
@@ -144,13 +150,17 @@ export default function GanttProyecciones({ project, datos, filas, email, duenos
   return (
     <div className="card mb-md gantt-proy">
       <div className="section-header" style={{ flexWrap: 'wrap', gap: 8 }}>
-        <span className="section-title">Gantt de proyecciones</span>
+        {!sinTitulo ? <span className="section-title">Gantt de proyecciones</span> : <span />}
         <div className="gantt-controles">
+          <div className="subpestanas" style={{ margin: 0 }} role="group" aria-label="Vista">
+            <button className={zoom === 12 ? 'activa' : ''} onClick={() => cambiarZoom(12)}>Anual</button>
+            <button className={zoom === 3 ? 'activa' : ''} onClick={() => cambiarZoom(3)}>Detalle 3 meses</button>
+          </div>
           <label title="Solo los conceptos de tu área en este proyecto (si eres Cx, los de Commissioning; si eres líder, todos)"><input type="checkbox" checked={soloMio} onChange={e => setSoloMio(e.target.checked)} /> Solo mis conceptos{!todoElProyecto && misAreas.length ? ` (${misAreas.join(', ')})` : ''}</label>
-          <button className="btn btn-sm btn-outline" onClick={() => setDesde(sumarMeses(desde, -3))} aria-label="Meses anteriores">‹</button>
+          <button className="btn btn-sm btn-outline" onClick={() => setDesde(sumarMeses(desde, -paso))} aria-label="Meses anteriores">‹</button>
           <span className="ayuda">{textoMesCorto(meses[0])} – {textoMesCorto(meses.at(-1))}</span>
-          <button className="btn btn-sm btn-outline" onClick={() => setDesde(sumarMeses(desde, 3))} aria-label="Meses siguientes">›</button>
-          {desde !== sumarMeses(hoy, -2) && <button className="btn btn-sm btn-ghost" onClick={() => setDesde(sumarMeses(hoy, -2))}>Hoy</button>}
+          <button className="btn btn-sm btn-outline" onClick={() => setDesde(sumarMeses(desde, paso))} aria-label="Meses siguientes">›</button>
+          {desde !== inicio(zoom) && <button className="btn btn-sm btn-ghost" onClick={() => setDesde(inicio(zoom))}>Hoy</button>}
         </div>
       </div>
       <div className="gantt-leyenda">
@@ -177,11 +187,11 @@ export default function GanttProyecciones({ project, datos, filas, email, duenos
       )}
 
       <div className="table-wrap gantt-wrap">
-        <table className="gantt-tabla">
+        <table className={`gantt-tabla${zoom === 3 ? ' detalle' : ''}`}>
           <thead>
             <tr>
               <th className="gantt-concepto">Concepto</th>
-              {meses.map(m => <th key={m} className={`num${m === hoy ? ' hoy' : ''}`} title={estaCongelada(m) ? 'Congelado: ya no se cambia' : `Se factura en ${textoMes(sumarMeses(m, 1))}`}>{textoMesCorto(m)}{estaCongelada(m) ? ' 🔒' : ''}</th>)}
+              {meses.map(m => <th key={m} className={`num${m === hoy ? ' hoy' : ''}`} title={estaCongelada(m) ? 'Congelado: ya no se cambia' : `Se factura en ${textoMes(sumarMeses(m, 1))}`}>{zoom === 3 ? textoMes(m) : textoMesCorto(m)}{estaCongelada(m) ? ' 🔒' : ''}{zoom === 3 && <div className="sub">factura {textoMesCorto(sumarMeses(m, 1))}</div>}</th>)}
             </tr>
           </thead>
           <tbody>
@@ -210,7 +220,7 @@ export default function GanttProyecciones({ project, datos, filas, email, duenos
           </tbody>
           {renglones.length > 0 && (
             <tfoot>
-              <tr><td className="gantt-concepto"><strong>Total proyectado</strong></td>{meses.map(m => <td key={m} className="num"><strong>{totalMes(m) ? corto(totalMes(m)) : ''}</strong></td>)}</tr>
+              <tr><td className="gantt-concepto"><strong>Total proyectado</strong></td>{meses.map(m => <td key={m} className="num"><strong>{totalMes(m) ? (zoom === 3 ? fmtMoney(totalMes(m), moneda) : corto(totalMes(m))) : ''}</strong></td>)}</tr>
             </tfoot>
           )}
         </table>
