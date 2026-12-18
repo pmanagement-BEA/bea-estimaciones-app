@@ -5,7 +5,7 @@ import { fmtMoney } from '../utils/format'
 import { disciplineArea, conceptAmount, projectRates } from '../utils/calculations.js'
 import {
   AREAS, COLOR_AREA, mesIso, sumarMeses, textoMes, textoMesCorto, rangoMeses, estaCongelada, estimadoPorConcepto, conceptosPorEstimar,
-  quienProyecta, puedeCambiar, duenoDe,
+  quienProyecta, puedeCambiar, duenoDe, esMiConcepto, AREA_ROL,
 } from '../lib/proyecciones'
 
 const corto = v => `$${Math.round(v).toLocaleString('es-MX')}`
@@ -19,7 +19,7 @@ const mensaje = e => (/proyecciones_concepto_mes/.test(e.message) ? 'Ese concept
  * Clic en un mes vacío para proyectar el concepto; arrastra tu proyección a otro mes para moverla; clic en ella para
  * cambiar el monto o quitarla. Lo que proyectó otra persona se ve rayado y no se puede tocar (solo quien la proyectó la cambia).
  */
-export default function GanttProyecciones({ project, datos, filas, email, duenos, manejaProyecto, puedeAgregar, nombrePorEmail, onCambio }) {
+export default function GanttProyecciones({ project, datos, filas, email, duenos, manejaProyecto, misRoles = [], puedeAgregar, nombrePorEmail, onCambio }) {
   const hoy = mesIso(new Date())
   const [desde, setDesde] = useState(() => sumarMeses(hoy, -2))
   const meses = useMemo(() => rangoMeses(desde, sumarMeses(desde, 11)), [desde])
@@ -35,7 +35,11 @@ export default function GanttProyecciones({ project, datos, filas, email, duenos
   const rates = useMemo(() => projectRates(project), [project])
 
   const editable = f => puedeCambiar(f, email, duenos, manejaProyecto)
-  const visibles = useMemo(() => (soloMio ? filas.filter(f => puedeCambiar(f, email, duenos, manejaProyecto)) : filas), [soloMio, filas, email, duenos, manejaProyecto])
+  // "Solo lo mío": los conceptos del área de mi rol en el proyecto (Cx → Commissioning…), o todos si soy líder
+  const rolesTxt = misRoles.join('|') // texto estable para los memos (el arreglo cambia en cada render)
+  const todoElProyecto = misRoles.includes('lider') || misRoles.includes('coordinador')
+  const misAreas = misRoles.map(r => AREA_ROL[r]).filter(Boolean)
+  const visibles = useMemo(() => (soloMio ? filas.filter(f => esMiConcepto(f, rolesTxt.split('|'), email, duenos)) : filas), [soloMio, filas, email, duenos, rolesTxt])
 
   // Renglones: conceptos del contrato (los que tienen algo por estimar, proyectado o estimado en el rango) y proyecciones libres
   const renglones = useMemo(() => {
@@ -46,7 +50,8 @@ export default function GanttProyecciones({ project, datos, filas, email, duenos
         const proy = visibles.filter(f => f.concept_id === c.id)
         const est = meses.some(m => estimado[m]?.[c.id] > 0.5)
         const pend = porEstimar.get(c.id) || 0
-        if (!proy.length && !est && (soloMio || pend <= 0.5)) continue
+        if (soloMio && !todoElProyecto && !rolesTxt.split('|').some(r => AREA_ROL[r] === area) && !proy.length) continue
+        if (!proy.length && !est && pend <= 0.5) continue
         out.push({ k: c.id, concept: c, area, disciplina: d.name, monto: conceptAmount(c, d, rates, datos.disciplines), pend, proy })
       }
     }
@@ -58,7 +63,7 @@ export default function GanttProyecciones({ project, datos, filas, email, duenos
       r.proy.push(f); libres.set(k, r)
     }
     return [...out, ...libres.values()]
-  }, [datos, visibles, meses, estimado, porEstimar, rates, soloMio])
+  }, [datos, visibles, meses, estimado, porEstimar, rates, soloMio, todoElProyecto, rolesTxt])
 
   const totalMes = m => visibles.reduce((s, f) => s + (f.mes === m && !sinMonto(f) ? +f.monto || 0 : 0), 0)
   const quien = f => quienProyecta(f.creado_por, nombrePorEmail)
@@ -140,7 +145,7 @@ export default function GanttProyecciones({ project, datos, filas, email, duenos
       <div className="section-header" style={{ flexWrap: 'wrap', gap: 8 }}>
         <span className="section-title">Gantt de proyecciones</span>
         <div className="gantt-controles">
-          <label><input type="checkbox" checked={soloMio} onChange={e => setSoloMio(e.target.checked)} /> Solo lo mío</label>
+          <label title="Solo los conceptos de tu área en este proyecto (si eres Cx, los de Commissioning; si eres líder, todos)"><input type="checkbox" checked={soloMio} onChange={e => setSoloMio(e.target.checked)} /> Solo mis conceptos{!todoElProyecto && misAreas.length ? ` (${misAreas.join(', ')})` : ''}</label>
           <button className="btn btn-sm btn-outline" onClick={() => setDesde(sumarMeses(desde, -3))} aria-label="Meses anteriores">‹</button>
           <span className="ayuda">{textoMesCorto(meses[0])} – {textoMesCorto(meses.at(-1))}</span>
           <button className="btn btn-sm btn-outline" onClick={() => setDesde(sumarMeses(desde, 3))} aria-label="Meses siguientes">›</button>
@@ -179,7 +184,7 @@ export default function GanttProyecciones({ project, datos, filas, email, duenos
             </tr>
           </thead>
           <tbody>
-            {!renglones.length && <tr><td colSpan={meses.length + 1} className="ayuda" style={{ textAlign: 'center', padding: 18 }}>{soloMio ? 'No tienes proyecciones en este proyecto' : 'No hay conceptos por estimar ni proyecciones'}</td></tr>}
+            {!renglones.length && <tr><td colSpan={meses.length + 1} className="ayuda" style={{ textAlign: 'center', padding: 18 }}>{soloMio ? 'No tienes conceptos de tu área en este proyecto' : 'No hay conceptos por estimar ni proyecciones'}</td></tr>}
             {renglones.map(r => {
               const sep = r.concept && r.disciplina !== disciplinaAnterior ? (disciplinaAnterior = r.disciplina, true) : false
               const libreSep = !r.concept && disciplinaAnterior !== '__libres' ? (disciplinaAnterior = '__libres', true) : false

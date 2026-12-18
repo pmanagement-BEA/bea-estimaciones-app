@@ -14,7 +14,7 @@ import { fmtMoney } from '../utils/format'
 import {
   AREAS, COLOR_AREA, mesIso, sumarMeses, textoMes, textoMesCorto, rangoMeses, prepararProyecto, estimadoPorMes, estimadoPorConcepto,
   sumarProyecciones, estaCongelada, textoCongelamiento, fechaCongelamiento, quienProyecta, responsables, equipos, versionesDelMes,
-  duenosProyecciones, esMia, cargarDirectorioProyecciones, exportarMesExcel,
+  duenosProyecciones, esMiConcepto, cargarDirectorioProyecciones, exportarMesExcel,
 } from '../lib/proyecciones'
 import { cargarExcelJS, bajarArchivo } from '../lib/cargarModulo'
 
@@ -100,8 +100,9 @@ export default function Proyecciones() {
     const out = []
     for (const p of datos.projects) {
       if (estado !== 'Todos' && p.status !== estado) continue
-      // "Solo mis proyectos" también deja solo los conceptos que proyectó la persona (no los de los demás)
-      const filas = datos.proyecciones.filter(f => f.project_id === p.id && areas.includes(f.area) && (!soloMios || esMia(f, profile?.email, datos.duenos)))
+      // "Solo mis proyectos" también deja solo mis conceptos: los del área de mi rol en ese proyecto (si soy Cx, solo los de Cx)
+      const misRoles = [...(mios[p.id] || []), ...(p.user_id === profile?.id ? ['lider'] : [])]
+      const filas = datos.proyecciones.filter(f => f.project_id === p.id && areas.includes(f.area) && (!soloMios || esMiConcepto(f, misRoles, profile?.email, datos.duenos)))
       if ((soloMios || !veTodo) && !mios[p.id] && p.user_id !== profile?.id && !(soloMios && filas.length)) continue
       const lider = datos.lideres[p.id] || ''
       if (t && !`${p.name} ${p.client || ''} ${lider}`.toLowerCase().includes(t)) continue
@@ -252,7 +253,7 @@ export default function Proyecciones() {
         {AREAS.map(a => <option key={a} value={a}>{a}</option>)}
       </select>
       {veTodo
-        ? <label title="Tus proyectos y, dentro de ellos, solo los conceptos que tú proyectaste"><input type="checkbox" checked={soloMios} onChange={e => setSoloMios(e.target.checked)} /> Solo mis proyectos</label>
+        ? <label title="Tus proyectos y, dentro de ellos, solo los conceptos de tu área (si eres Cx, los de Commissioning; si eres líder, todos)"><input type="checkbox" checked={soloMios} onChange={e => setSoloMios(e.target.checked)} /> Solo mis proyectos</label>
         : <><span className="ayuda">Ves solo tus proyectos</span><label><input type="checkbox" checked={soloMios} onChange={e => setSoloMios(e.target.checked)} /> Solo mis conceptos</label></>}
       {tab !== 'anio' && <label><input type="checkbox" checked={agrupar} onChange={e => setAgrupar(e.target.checked)} /> Agrupar por líder de proyecto</label>}
     </div>
