@@ -2214,3 +2214,4 @@ body{letter-spacing:-.005em}
 .aviso-priv-texto{white-space:pre-wrap;font-size:13.5px;line-height:1.6;max-height:52vh;overflow-y:auto;padding:12px 14px;border:1px solid var(--border);background:var(--panel)}
 .cump-tabla td.ok{color:var(--green)}
 @media (max-width:760px){ .legal-grid{grid-template-columns:1fr} }
+.tb-avisos-lista button .txt{flex:1;min-width:0}

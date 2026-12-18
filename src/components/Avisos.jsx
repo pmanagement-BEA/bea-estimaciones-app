@@ -68,7 +68,7 @@ export default function Avisos({ email }) {
         <div className="tb-avisos-lista" role="menu">
           {items.length === 0 && <div className="tb-avisos-vacio">Estás al día: no tienes avisos.</div>}
           {items.map(x => (
-            <button key={x.k} role="menuitem" className={x.rojo ? 'rojo' : x.anuncio ? 'anuncio' : undefined} onClick={() => { setAbierto(false); navigate(x.ir) }}>{x.txt}<span className="ir">›</span></button>
+            <button key={x.k} role="menuitem" className={x.rojo ? 'rojo' : x.anuncio ? 'anuncio' : undefined} onClick={() => { setAbierto(false); navigate(x.ir) }}><span className="txt">{x.txt}</span><span className="ir">›</span></button>
           ))}
           <button role="menuitem" className="tb-avisos-pie" onClick={() => { setAbierto(false); navigate('/anuncios') }}>✉ Bandeja de anuncios · redactar<span className="ir">›</span></button>
         </div>
