@@ -23,6 +23,7 @@ import LogoCliente, { leerLogoCliente } from '../components/LogoCliente'
 import { cargarHorasConceptos, sincronizarTopes, esCoordinadorDe } from '../lib/topes'
 import { CeldaHoras } from '../components/HorasConcepto'
 import ChipProyecto from '../components/ChipProyecto'
+import NotaDesfase from '../components/NotaDesfase'
 
 // Lo que pasa del reporte anterior al nuevo: lo que sigue vigente (lo realizado en el mes empieza vacío)
 const CAMPOS_HEREDADOS = ['acciones_pendientes', 'informacion_pendiente', 'riesgos', 'no_riesgos', 'entregables', 'resumen_proyecto',
@@ -83,6 +84,7 @@ export default function Estimation() {
   // Al abrir la hoja para cliente se precarga ExcelJS: la descarga sale al instante
   useEffect(() => { if (activeTab === 'cliente') cargarExcelJS().catch(() => {}) }, [activeTab])
   const [modal, setModal]             = useState(null)
+  const [desfase, setDesfase]         = useState(null) // estimación que no coincide con lo proyectado: pide nota antes de enviar
   const [reportes, setReportes]       = useState({}) // reporte mensual de cada área: { Consultoría: {...}, Commissioning: {...}, Modelación: {...} }
   const [areaRpt, setAreaRpt]         = useState(null) // área cuyo reporte se está viendo
   const [reportSaving, setReportSaving] = useState(false)
@@ -368,6 +370,42 @@ export default function Estimation() {
   // El anticipo ahora es un % del proyecto (Configuración), no un dato por estimación.
 
   // ── Marcar como Enviada ────────────────────────────────────────────────────
+  // Antes de enviar: si lo estimado no coincide con lo proyectado del mes, pide una nota (mín. 50 palabras) y luego envía
+  async function revisarDesfaseYEnviar() {
+    const hoyTxt = fechaLocal(new Date())
+    const fin = hoyTxt < estimation.period_from ? estimation.period_from : hoyTxt
+    const mes = mesDelPeriodo(estimation.period_from, fin)
+    const { data: prs, error } = await supabase.from('proyecciones').select('concept_id, descripcion, monto, tbd').eq('project_id', id).eq('mes', mes)
+    if (error) { markSent(); return }
+    const proyPorConcepto = new Map(), libres = []
+    for (const p of prs || []) {
+      const v = p.tbd && !(+p.monto > 0) ? 0 : +p.monto || 0
+      if (p.concept_id) proyPorConcepto.set(p.concept_id, (proyPorConcepto.get(p.concept_id) || 0) + v)
+      else if (v) libres.push({ key: '', descripcion: p.descripcion || 'Sin concepto', proyectado: v, estimado: 0 })
+    }
+    const proyectado = [...proyPorConcepto.values(), ...libres.map(x => x.proyectado)].reduce((a, b) => a + b, 0)
+    const estimado = currentTotal
+    if (Math.abs(estimado - proyectado) <= 1) { markSent(); return }
+    const detalle = []
+    for (const d of disciplines) for (const c of d.concepts || []) {
+      const it = items[c.id]
+      const est = it?.included ? thisEstAmount(it, c, d) : 0
+      const pr = proyPorConcepto.get(c.id) || 0
+      if (Math.abs(est - pr) > 1) detalle.push({ key: c.key, descripcion: c.description, proyectado: Math.round(pr * 100) / 100, estimado: Math.round(est * 100) / 100 })
+    }
+    setDesfase({ mes, proyectado: Math.round(proyectado * 100) / 100, estimado: Math.round(estimado * 100) / 100, detalle: [...detalle, ...libres] })
+  }
+  async function guardarDesfaseYEnviar(nota) {
+    const { error } = await supabase.from('estimacion_desfases').insert({
+      project_id: id, estimation_id: estimation.id, mes: desfase.mes, proyectado: desfase.proyectado, estimado: desfase.estimado, detalle: desfase.detalle, nota,
+    })
+    const falta = error && /does not exist|schema cache/i.test(error.message)
+    if (error && !falta) { toast('No se guardó la nota: ' + error.message, true); return }
+    if (falta) toast('Falta correr supabase/migration_2026_12_desfases_y_motivos.sql: la nota no se guardó', true)
+    setDesfase(null)
+    await markSent()
+  }
+
   async function markSent() {
     setSaving(true)
     // Guardar items pendientes primero
@@ -674,7 +712,7 @@ export default function Estimation() {
               title: '✉ Marcar Estimación como Enviada',
               body: avisoEnvioVacio + (areasPendientes.length ? `<p style="color:var(--danger)"><strong>Ojo:</strong> faltan por marcar como listas: ${areasPendientes.join(', ')}.</p>` : '') +
                 '<p>Una vez marcada como <strong>Enviada</strong>, la estimación no podrá editarse.</p><p style="margin-top:8px;color:var(--text-muted)">¿Confirmas que deseas marcarla como Enviada?</p>',
-              onConfirm: markSent,
+              onConfirm: revisarDesfaseYEnviar,
             })}>Marcar como Enviada</button>}
           </>}
           <button className="btn btn-outline" onClick={() => navigate(`/projects/${id}/setup`)}>⚙ Configuración</button>
@@ -1149,7 +1187,7 @@ export default function Estimation() {
                   title: '✉ Marcar Estimación como Enviada',
                   body: avisoEnvioVacio + (areasPendientes.length ? `<p style="color:var(--danger)"><strong>Ojo:</strong> faltan por marcar como listas: ${areasPendientes.join(', ')}.</p>` : '') +
                     '<p>Una vez marcada como <strong>Enviada</strong>, la estimación no podrá editarse.</p>',
-                  onConfirm: markSent,
+                  onConfirm: revisarDesfaseYEnviar,
                 })}>Marcar como Enviada</button>
               )}
             </div>
@@ -1586,6 +1624,7 @@ export default function Estimation() {
       {modal && (
         <Modal title={modal.title} body={modal.body} confirmText="Confirmar" onConfirm={modal.onConfirm} onClose={() => setModal(null)} />
       )}
+      {desfase && <NotaDesfase desfase={desfase} moneda={project.currency || 'MXN'} alGuardar={guardarDesfaseYEnviar} alCancelar={() => setDesfase(null)} />}
     </div>
   )
 }

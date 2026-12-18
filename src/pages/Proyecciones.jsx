@@ -7,6 +7,7 @@ import { toast } from '../components/Toast'
 import GraficaProyecciones from '../components/GraficaProyecciones'
 import TarjetaProyeccion from '../components/TarjetaProyeccion'
 import FormProyeccion from '../components/FormProyeccion'
+import GanttProyecciones from '../components/GanttProyecciones'
 import NoCobrado from '../components/NoCobrado'
 import { isReadOnlyRole } from '../lib/directorio'
 import { useVeDesempeno } from '../hooks/useVeDesempeno'
@@ -41,9 +42,9 @@ export default function Proyecciones() {
   const hoy = mesIso(new Date())
   const [datos, setDatos] = useState(null)
   const [params] = useSearchParams()
-  const [tab, setTab] = useState(() => (['mes', 'anio', 'baul', 'nocobrado'].includes(params.get('tab')) ? params.get('tab') : 'mes')) // mes | anio | baul | nocobrado
+  const [tab, setTab] = useState(() => (['mes', 'anio', 'gantt', 'baul', 'nocobrado'].includes(params.get('tab')) ? params.get('tab') : 'mes')) // mes | anio | baul | nocobrado
   const tabPedida = params.get('tab')
-  useEffect(() => { if (['mes', 'anio', 'baul', 'nocobrado'].includes(tabPedida)) setTab(tabPedida) }, [tabPedida])
+  useEffect(() => { if (['mes', 'anio', 'gantt', 'baul', 'nocobrado'].includes(tabPedida)) setTab(tabPedida) }, [tabPedida])
   const [mes, setMes] = useState(hoy)
   const [estado, setEstado] = useState('Todos')
   const [area, setArea] = useState('Todas')
@@ -66,6 +67,8 @@ export default function Proyecciones() {
   const [tarjetasAbiertas, setTarjetasAbiertas] = useState(() => new Set())
   const alternarTarjeta = id => setTarjetasAbiertas(s => { const n = new Set(s); if (n.has(id)) n.delete(id); else n.add(id); return n })
   const [abiertos, setAbiertos] = useState(() => new Set())
+  const [ganttAbiertos, setGanttAbiertos] = useState(() => new Set())
+  const [ganttVista, setGanttVista] = useState(12)
   const alternar = k => setAbiertos(s => { const n = new Set(s); if (n.has(k)) n.delete(k); else n.add(k); return n })
 
   useEffect(() => {
@@ -293,6 +296,55 @@ export default function Proyecciones() {
       {sinProyeccion(mes)}
     </>
   )
+
+  // ── Gantt: un Gantt por proyecto (se despliega al abrirlo), vista anual o detalle de 3 meses ──
+  const vistaGantt = (() => {
+    const t = buscar.trim().toLowerCase()
+    const lista = datos.projects.filter(p => (estado === 'Todos' ? ['Activo', 'Pausado'].includes(p.status) : p.status === estado)
+      && ((!soloMios && veTodo) || mios[p.id] || p.user_id === profile?.id)
+      && (!t || `${p.name} ${p.client || ''} ${datos.lideres[p.id] || ''}`.toLowerCase().includes(t)))
+      .sort((a, b) => a.name.localeCompare(b.name, 'es', { numeric: true }))
+    const email = (profile?.email || '').toLowerCase()
+    const todos = lista.length > 0 && lista.every(p => ganttAbiertos.has(p.id))
+    const alternarG = pid => setGanttAbiertos(s => { const n = new Set(s); if (n.has(pid)) n.delete(pid); else n.add(pid); return n })
+    return (
+      <>
+        {filtros}
+        <div className="barra-tarjetas">
+          <span>{lista.length} {lista.length === 1 ? 'proyecto' : 'proyectos'} · clic en uno para ver su Gantt{estado === 'Todos' ? ' (activos y pausados)' : ''}</span>
+          <span style={{ display: 'flex', gap: 8, alignItems: 'center' }}>
+            <span className="subpestanas" style={{ margin: 0 }} role="group" aria-label="Vista">
+              <button className={ganttVista === 12 ? 'activa' : ''} onClick={() => setGanttVista(12)}>Anual</button>
+              <button className={ganttVista === 3 ? 'activa' : ''} onClick={() => setGanttVista(3)}>Detalle 3 meses</button>
+            </span>
+            <button className="btn btn-sm btn-outline" onClick={() => setGanttAbiertos(todos ? new Set() : new Set(lista.map(p => p.id)))}>{todos ? 'Contraer todo' : 'Desplegar todo'}</button>
+          </span>
+        </div>
+        {!lista.length && <div className="empty-state"><h3>Sin proyectos con estos filtros</h3></div>}
+        {lista.map(p => {
+          const filasP = datos.proyecciones.filter(f => f.project_id === p.id)
+          const proximo = filasP.filter(f => f.mes >= hoy && !sinMonto(f)).reduce((x, f) => x + (+f.monto || 0), 0)
+          const roles = [...(mios[p.id] || []), ...(p.user_id === profile?.id ? ['lider'] : [])]
+          const abierto = ganttAbiertos.has(p.id)
+          return (
+            <div key={p.id} className="card mb-md gantt-lista">
+              <button type="button" className="gantt-lista-cab" onClick={() => alternarG(p.id)} aria-expanded={abierto}>
+                <span className="flecha">{abierto ? '▾' : '▸'}</span>
+                <span className="nombre">{p.name}</span>
+                <span className="sub">{datos.lideres[p.id] ? `Líder: ${datos.lideres[p.id]}` : 'Sin líder de proyecto'}</span>
+                <span className="total">{proximo ? `${fmtMoney(proximo)} por cobrar` : 'Sin proyección futura'}</span>
+              </button>
+              {abierto && (
+                <GanttProyecciones key={`${p.id}-${ganttVista}`} project={p} datos={prepararProyecto(p)} filas={filasP} email={email} duenos={datos.duenos}
+                  manejaProyecto={profile?.role === 'coordinador' || roles.includes('lider')} misRoles={roles} puedeAgregar={puedeEditar(p)}
+                  nombrePorEmail={datos.nombrePorEmail} onCambio={recargar} soloMioInicial={soloMios} vistaInicial={ganttVista} sinTitulo />
+              )}
+            </div>
+          )
+        })}
+      </>
+    )
+  })()
 
   // ── Resumen (3 o 12 meses) ──
   const vistaAnio = (() => {
@@ -623,10 +675,11 @@ export default function Proyecciones() {
       <div className="pestanas-proy" role="tablist">
         <button role="tab" aria-selected={tab === 'mes'} className={tab === 'mes' ? 'activa' : ''} onClick={() => setTab('mes')}>Por mes<span>qué se va a estimar y sus conceptos</span></button>
         <button role="tab" aria-selected={tab === 'anio'} className={tab === 'anio' ? 'activa' : ''} onClick={() => setTab('anio')}>Resumen 3 / 12 meses<span>general, por proyecto, área o líder de proyecto</span></button>
+        <button role="tab" aria-selected={tab === 'gantt'} className={tab === 'gantt' ? 'activa' : ''} onClick={() => setTab('gantt')}>Gantt<span>por proyecto: anual o detalle de 3 meses</span></button>
         <button role="tab" aria-selected={tab === 'baul'} className={tab === 'baul' ? 'activa' : ''} onClick={() => setTab('baul')}>🗂 Baúl de proyecciones<span>pasadas, versiones e historial</span></button>
         <button role="tab" aria-selected={tab === 'nocobrado'} className={tab === 'nocobrado' ? 'activa' : ''} onClick={() => setTab('nocobrado')}>No cobrado<span>lo proyectado que no se estimó y su justificación</span></button>
       </div>
-      {tab === 'nocobrado' ? <NoCobrado email={(profile?.email || '').toLowerCase()} veTodo={veTodo} /> : tab === 'mes' ? vistaMes : tab === 'anio' ? vistaAnio : vistaBaul}
+      {tab === 'nocobrado' ? <NoCobrado email={(profile?.email || '').toLowerCase()} veTodo={veTodo} /> : tab === 'mes' ? vistaMes : tab === 'anio' ? vistaAnio : tab === 'gantt' ? vistaGantt : vistaBaul}
     </div>
   )
 }

@@ -10,6 +10,7 @@ import { fetchDirectorio, fetchProjectMembers, setProjectRole, TEAM_ROLE_AREA, i
 import { useAuth } from '../hooks/useAuth'
 import { useAjeno, AVISO_AJENO } from '../hooks/useAjeno'
 import { plantillaServicio, huellaDisciplinas } from '../lib/plantillasServicio'
+import DesfasesProyecto from '../components/DesfasesProyecto'
 
 // ── Parseo de CSV ─────────────────────────────────────────────────────────────
 function parseCSVLine(line) {
@@ -735,6 +736,8 @@ export default function ProjectSetup() {
           ))}
         </div>
       </div>
+
+      <DesfasesProyecto projectId={id} moneda={project.currency || 'MXN'} />
 
       {/* ── Disciplinas ───────────────────────────────────────── */}
       <div className="card mb-md">
