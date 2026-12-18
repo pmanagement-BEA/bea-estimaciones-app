@@ -86,7 +86,7 @@ export default function GraficaProyecciones({ meses, proyectado, estimado = null
         const i = meses.indexOf(hover)
         const izq = ((m.l + banda * i + banda / 2) / W) * 100
         return (
-          <div style={{ position: 'absolute', top: 24, left: `${izq}%`, transform: `translateX(${izq > 70 ? '-105%' : '8px'})`, background: '#fff', border: '1px solid var(--border)', borderRadius: 8, padding: '8px 10px', fontSize: 12, boxShadow: '0 6px 18px rgba(0,0,0,.12)', pointerEvents: 'none', minWidth: 210, zIndex: 5 }}>
+          <div style={{ position: 'absolute', top: 24, left: `${izq}%`, transform: `translateX(${izq > 70 ? '-105%' : '8px'})`, background: 'var(--card)', border: '1px solid var(--border)', borderRadius: 8, padding: '8px 10px', fontSize: 12, boxShadow: '0 6px 18px rgba(0,0,0,.12)', pointerEvents: 'none', minWidth: 210, color: 'var(--text)', zIndex: 5 }}>
             <div style={{ fontWeight: 700, marginBottom: 4, color: 'var(--navy)' }}>{textoMes(hover)}</div>
             {areas.map(a => (
               <div key={a} style={{ display: 'flex', justifyContent: 'space-between', gap: 12 }}>
