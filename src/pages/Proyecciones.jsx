@@ -497,7 +497,7 @@ export default function Proyecciones() {
                       const partes = [n('alta') && `${n('alta')} ${n('alta') === 1 ? 'alta' : 'altas'}`, n('cambio') && `${n('cambio')} ${n('cambio') === 1 ? 'cambio' : 'cambios'}`, n('baja') && `${n('baja')} ${n('baja') === 1 ? 'baja' : 'bajas'}`].filter(Boolean).join(' · ')
                       const esCongelada = v === alCongelar
                       return (
-                        <tr key={v.dia} style={esCongelada ? { background: '#EEF6F1' } : undefined}>
+                        <tr key={v.dia} style={esCongelada ? { background: 'var(--green-soft)' } : undefined}>
                           <td style={{ whiteSpace: 'nowrap' }}>{fechaTxt(v.dia)}{esCongelada && ' 🔒'}</td>
                           <td className="num" style={{ fontWeight: 700 }}>{fmtMoney(v.total)}</td>
                           <td className="num" style={{ color: v.total - antes > 0 ? 'var(--green-dark)' : v.total - antes < 0 ? 'var(--danger)' : 'var(--text-muted)' }}>{i === arr.length - 1 ? '' : `${v.total - antes >= 0 ? '+' : '−'}${fmtMoney(Math.abs(v.total - antes))}`}</td>

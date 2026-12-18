@@ -1942,7 +1942,7 @@ select.ind-input{width:80px;text-align:left}
 .lv-ubica{margin-bottom:10px}
 .lv-opciones{list-style:none;margin:6px 0;padding:6px 10px;border:1px solid var(--border);border-radius:6px;background:var(--surface-2);font-size:13px}
 .lv-opciones li{padding:3px 0}
-.lv-aprox{color:#d9a400}
+.lv-aprox{color:#8A5300}:root[data-theme=dark] .lv-aprox{color:#FBBF24}
 .lv-auto{color:var(--accent,#2e8b3e);font-weight:400}
 .lv-sedes{display:flex;flex-direction:column;gap:6px;margin:6px 0}.lv-sede{border-left:3px solid var(--accent,#2e8b3e);padding-left:6px}.lv-sede-nueva{margin-top:6px}
 .lv-cuest{margin:8px 0}.lv-cuest>summary{cursor:pointer;font-weight:600;font-size:13px}
@@ -2215,3 +2215,11 @@ body{letter-spacing:-.005em}
 .cump-tabla td.ok{color:var(--green)}
 @media (max-width:760px){ .legal-grid{grid-template-columns:1fr} }
 .tb-avisos-lista button .txt{flex:1;min-width:0}
+
+/* Modo oscuro: el verde y el amarillo se aclaran, así que el texto encima va oscuro (antes blanco, no se leía) */
+:root[data-theme=dark] :is(.chip-hoy,.cab-cal-trk .dia.hoy .n,.plan th.hoy,.manual-indice a.activa,.tb-redondo.activo,.tag-finiquito){color:#111}
+/* Modo oscuro: fondos claros fijos que dejaban el texto claro sobre claro */
+:root[data-theme=dark] .edicion-item{background:var(--warning-soft);border-color:var(--border-strong)}
+:root[data-theme=dark] .tarjeta-proy .btn-agregar:hover{background:var(--green-soft)}
+/* La versión breve es una hoja de papel: siempre blanca, también en modo oscuro */
+:root[data-theme=dark] .estimacion-breve{background:#fff;--panel:#F4F4F4;color-scheme:light}

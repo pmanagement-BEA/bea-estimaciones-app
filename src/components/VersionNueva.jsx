@@ -44,10 +44,10 @@ export default function VersionNueva() {
   return (
     <div className="no-print" role="status" style={{
       position: 'fixed', left: '50%', bottom: 18, transform: 'translateX(-50%)', zIndex: 1000,
-      background: 'var(--navy)', color: '#fff', borderRadius: 10, padding: '10px 14px',
+      background: 'var(--card)', color: 'var(--text)', border: '1px solid var(--border-strong)', borderRadius: 10, padding: '10px 14px',
       display: 'flex', alignItems: 'center', gap: 12, boxShadow: '0 6px 24px rgba(0,0,0,.25)', fontSize: 13, maxWidth: 'calc(100% - 32px)',
     }}>
-      <span>Hay una versión nueva de la app. <span style={{ opacity: .75 }}>Guarda tu borrador antes de actualizar.</span></span>
+      <span>Hay una versión nueva de la app. <span style={{ color: 'var(--text-soft)' }}>Guarda tu borrador antes de actualizar.</span></span>
       <button className="btn btn-sm btn-primary" onClick={actualizarApp}>Actualizar</button>
     </div>
   )
