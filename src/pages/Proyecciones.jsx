@@ -14,7 +14,9 @@ import { fmtMoney } from '../utils/format'
 import {
   AREAS, COLOR_AREA, mesIso, sumarMeses, textoMes, textoMesCorto, rangoMeses, prepararProyecto, estimadoPorMes, estimadoPorConcepto,
   sumarProyecciones, estaCongelada, textoCongelamiento, fechaCongelamiento, quienProyecta, responsables, equipos, versionesDelMes,
+  duenosProyecciones, esMia, cargarDirectorioProyecciones, exportarMesExcel,
 } from '../lib/proyecciones'
+import { cargarExcelJS, bajarArchivo } from '../lib/cargarModulo'
 
 const corto = v => (v ? `$${Math.round(v).toLocaleString('es-MX')}` : '')
 const Punto = ({ area }) => <span style={{ width: 8, height: 8, borderRadius: 2, background: COLOR_AREA[area], flex: 'none', display: 'inline-block' }} />
@@ -71,14 +73,14 @@ export default function Proyecciones() {
       supabase.from('projects').select('*, disciplines (*, concepts(*)), estimations (*, estimation_items(*))'),
       supabase.from('proyecciones').select('id, project_id, mes, area, monto, tbd, concept_id, descripcion, creado_por'),
       supabase.from('project_members').select('project_id, rol, email'),
-      supabase.from('directorio').select('nombre, email'),
+      cargarDirectorioProyecciones(supabase),
     ]).then(([p, pr, mi, di]) => {
       if (pr.error) toast('Faltan las tablas de proyecciones en la base (migration_2026_11_proyecciones.sql)', true)
-      const nombrePorEmail = Object.fromEntries((di.data || []).filter(d => d.email).map(d => [d.email.toLowerCase(), d.nombre]))
+      const nombrePorEmail = Object.fromEntries(di.filter(d => d.email).map(d => [d.email.toLowerCase(), d.nombre]))
       const projects = p.data || []
       const conceptos = new Map()
       for (const x of projects) for (const d of x.disciplines || []) for (const c of d.concepts || []) conceptos.set(c.id, { c, orden: (d.sort_order || 0) * 1e4 + (c.sort_order || 0) })
-      setDatos({ projects, proyecciones: pr.data || [], nombrePorEmail, conceptos, lideres: responsables(projects, mi.data || [], nombrePorEmail), equipos: equipos(projects, mi.data || [], nombrePorEmail) })
+      setDatos({ projects, proyecciones: pr.data || [], nombrePorEmail, duenos: duenosProyecciones(di), conceptos, lideres: responsables(projects, mi.data || [], nombrePorEmail), equipos: equipos(projects, mi.data || [], nombrePorEmail) })
     })
   }, [])
   useEffect(() => { if (profile?.email) fetchMyAssignments(profile.email).then(setMios) }, [profile?.email])
@@ -98,16 +100,17 @@ export default function Proyecciones() {
     const out = []
     for (const p of datos.projects) {
       if (estado !== 'Todos' && p.status !== estado) continue
-      if ((soloMios || !veTodo) && !mios[p.id] && p.user_id !== profile?.id) continue
+      // "Solo mis proyectos" también deja solo los conceptos que proyectó la persona (no los de los demás)
+      const filas = datos.proyecciones.filter(f => f.project_id === p.id && areas.includes(f.area) && (!soloMios || esMia(f, profile?.email, datos.duenos)))
+      if ((soloMios || !veTodo) && !mios[p.id] && p.user_id !== profile?.id && !(soloMios && filas.length)) continue
       const lider = datos.lideres[p.id] || ''
       if (t && !`${p.name} ${p.client || ''} ${lider}`.toLowerCase().includes(t)) continue
-      const filas = datos.proyecciones.filter(f => f.project_id === p.id && areas.includes(f.area))
       if (!filas.length) continue
       const d = prepararProyecto(p)
       out.push({ p, lider, filas, est: estimadoPorMes(p, d.disciplines, d.estimations), estC: estimadoPorConcepto(p, d.disciplines, d.estimations) })
     }
     return out
-  }, [datos, estado, area, buscar, soloMios, mios, profile?.id, veTodo])
+  }, [datos, estado, area, buscar, soloMios, mios, profile?.id, profile?.email, veTodo])
 
   if (!datos) return <div className="main"><div className="spinner" /></div>
 
@@ -148,6 +151,23 @@ export default function Proyecciones() {
     if (error) { toast('No se pudo cambiar el estado: ' + error.message, true); return }
     setDatos(d => ({ ...d, projects: d.projects.map(x => (x.id === p.id ? { ...x, status } : x)) }))
     toast(`${p.name}: ${status} ✓`)
+  }
+
+  // Excel del mes para cobranza: un renglón por concepto proyectado, con los filtros puestos
+  async function exportarMes(m) {
+    const filas = []
+    for (const b of base) for (const f of b.filas) {
+      if (f.mes !== m) continue
+      const info = f.concept_id && datos.conceptos.get(f.concept_id)
+      filas.push({
+        proyecto: b.p.name, cliente: b.p.client || '', lider: b.lider || '', estadoProyecto: b.p.status || '', area: f.area,
+        clave: info ? info.c.key : '', concepto: info ? info.c.description : f.descripcion || '', monto: +f.monto || 0, porDefinir: sinMonto(f),
+        quien: nombre(f.creado_por), estimado: f.concept_id ? b.estC[m]?.[f.concept_id] || 0 : 0, orden: info ? info.orden : 1e9,
+      })
+    }
+    if (!filas.length) { toast(`No hay proyecciones en ${textoMes(m)} con estos filtros`, true); return }
+    filas.sort((a, b) => a.proyecto.localeCompare(b.proyecto, 'es', { numeric: true }) || AREAS.indexOf(a.area) - AREAS.indexOf(b.area) || a.orden - b.orden)
+    try { await exportarMesExcel(m, filas, cargarExcelJS, bajarArchivo); toast('Excel listo ✓') } catch (e) { toast('No se pudo exportar: ' + (e.message || e), true) }
   }
 
   // Tarjetas de un mes, ordenadas de mayor a menor y (opcional) agrupadas por responsable
@@ -231,7 +251,9 @@ export default function Proyecciones() {
         <option value="Todas">Todas las áreas</option>
         {AREAS.map(a => <option key={a} value={a}>{a}</option>)}
       </select>
-      {veTodo ? <label><input type="checkbox" checked={soloMios} onChange={e => setSoloMios(e.target.checked)} /> Solo mis proyectos</label> : <span className="ayuda">Ves solo tus proyectos</span>}
+      {veTodo
+        ? <label title="Tus proyectos y, dentro de ellos, solo los conceptos que tú proyectaste"><input type="checkbox" checked={soloMios} onChange={e => setSoloMios(e.target.checked)} /> Solo mis proyectos</label>
+        : <><span className="ayuda">Ves solo tus proyectos</span><label><input type="checkbox" checked={soloMios} onChange={e => setSoloMios(e.target.checked)} /> Solo mis conceptos</label></>}
       {tab !== 'anio' && <label><input type="checkbox" checked={agrupar} onChange={e => setAgrupar(e.target.checked)} /> Agrupar por líder de proyecto</label>}
     </div>
   )
@@ -262,6 +284,7 @@ export default function Proyecciones() {
         </select>
         <button className="btn btn-sm btn-outline" disabled={mes >= doce.at(-1)} onClick={() => setMes(sumarMeses(mes, 1))} aria-label="Mes siguiente">›</button>
         <span className="ayuda">Mes de la estimación · se factura en {textoMes(sumarMeses(mes, 1))}{mes === hoy ? ' · ✓ marca lo que ya se estimó' : ''}</span>
+        <button className="btn btn-sm btn-outline" style={{ marginLeft: 'auto' }} onClick={() => exportarMes(mes)} title="Excel con lo proyectado del mes, concepto por concepto (con los filtros de abajo)">⬇ Exportar mes a Excel</button>
       </div>
       {filtros}
       {kpisMes(mes, false)}

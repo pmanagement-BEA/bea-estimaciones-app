@@ -239,3 +239,94 @@ export function detalleEstimacion(project, disciplines, estimation) {
   items.sort((a, b) => orden.get(a.concept.id) - orden.get(b.concept.id))
   return { mes: mesDelPeriodo(estimation.period_from, estimation.period_to), total: items.reduce((s, x) => s + x.monto, 0), items }
 }
+
+// ── De quién es cada proyección (misma regla que public.es_mi_proyeccion en la base) ──
+/** Lo que guarda creado_por para las proyecciones cargadas del Excel de una hoja: 'Hoja KARLA (Excel)' */
+export const etiquetaHoja = hoja => (hoja ? `Hoja ${hoja} (Excel)` : '')
+/** Dueños activos: Map de correo u hoja del Excel → correo. directorio: [{ email, activo, hoja_proyecciones }] */
+export function duenosProyecciones(directorio = []) {
+  const m = new Map()
+  for (const d of directorio) {
+    if (!d.email || d.activo === false) continue
+    const e = d.email.toLowerCase()
+    m.set(e, e)
+    if (d.hoja_proyecciones) m.set(etiquetaHoja(d.hoja_proyecciones), e)
+  }
+  return m
+}
+/** Correo de quien proyectó (si sigue activo), o '' si ya no está o es una hoja sin dueño */
+export const duenoDe = (f, duenos) => { const c = String(f?.creado_por || '').trim(); return duenos.get(c) || duenos.get(c.toLowerCase()) || '' }
+/** ¿La proyectó esta persona? */
+export const esMia = (f, email, duenos) => !!email && (duenoDe(f, duenos) === email.toLowerCase() || String(f?.creado_por || '').trim().toLowerCase() === email.toLowerCase())
+/** ¿La puede cambiar? La suya; o, si quedó sin dueño, quien maneja el proyecto (dueño, líder o coordinador). */
+export const puedeCambiar = (f, email, duenos, manejaProyecto) => esMia(f, email, duenos) || (!duenoDe(f, duenos) && !!manejaProyecto)
+/** Directorio con la hoja de cada quien; si falta la migración, sin la hoja */
+export async function cargarDirectorioProyecciones(supabase) {
+  const r = await supabase.from('directorio').select('nombre, email, activo, hoja_proyecciones')
+  if (!r.error) return r.data || []
+  const r2 = await supabase.from('directorio').select('nombre, email, activo')
+  return r2.data || []
+}
+
+// ── Exportar a Excel: lo proyectado de un mes, concepto por concepto (para cobranza) ──
+/**
+ * filas: [{ proyecto, cliente, lider, estadoProyecto, area, clave, concepto, monto, porDefinir, quien, estimado }]
+ */
+export async function exportarMesExcel(mes, filas, cargarExcelJS, bajarArchivo) {
+  const ExcelJS = await cargarExcelJS()
+  const wb = new ExcelJS.Workbook()
+  const dinero = '"$"#,##0.00'
+  const cab = (ws, cols) => {
+    ws.columns = cols
+    const r = ws.getRow(1)
+    r.font = { bold: true, color: { argb: 'FFFFFFFF' } }
+    r.fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: 'FF2A331E' } }
+    r.alignment = { vertical: 'middle', wrapText: true }
+    r.height = 30
+    ws.views = [{ state: 'frozen', ySplit: 1 }]
+    ws.autoFilter = { from: { row: 1, column: 1 }, to: { row: 1, column: cols.length } }
+  }
+  const factura = textoMes(mesFactura(mes))
+
+  const ws = wb.addWorksheet('Conceptos')
+  cab(ws, [
+    { header: 'Proyecto', key: 'proyecto', width: 42 }, { header: 'Cliente', key: 'cliente', width: 22 },
+    { header: 'Líder de proyecto', key: 'lider', width: 22 }, { header: 'Área', key: 'area', width: 15 },
+    { header: 'Clave', key: 'clave', width: 9 }, { header: 'Concepto', key: 'concepto', width: 52 },
+    { header: 'Monto proyectado (sin IVA)', key: 'monto', width: 18, style: { numFmt: dinero } },
+    { header: 'Estimado (enviado)', key: 'estimado', width: 16, style: { numFmt: dinero } },
+    { header: 'Estado', key: 'estado', width: 16 }, { header: 'Proyectó', key: 'quien', width: 20 },
+    { header: 'Mes de la estimación', key: 'mes', width: 16 }, { header: 'Se factura en', key: 'factura', width: 16 },
+    { header: 'Estado del proyecto', key: 'estadoProyecto', width: 14 },
+  ])
+  for (const f of filas) ws.addRow({
+    ...f, monto: f.porDefinir ? null : f.monto, estimado: f.estimado || null,
+    estado: f.porDefinir ? 'Por definir monto' : f.estimado > 0.5 ? 'Estimado' : 'Por estimar', mes: textoMes(mes), factura,
+  })
+  const ult = ws.rowCount
+  const tot = ws.addRow({ proyecto: 'Total', monto: { formula: `SUM(G2:G${ult})` }, estimado: { formula: `SUM(H2:H${ult})` } })
+  tot.font = { bold: true }
+
+  // Resumen por proyecto
+  const rs = wb.addWorksheet('Por proyecto')
+  cab(rs, [
+    { header: 'Proyecto', key: 'proyecto', width: 42 }, { header: 'Cliente', key: 'cliente', width: 22 },
+    { header: 'Líder de proyecto', key: 'lider', width: 22 }, { header: 'Conceptos', key: 'n', width: 10 },
+    ...AREAS.map(a => ({ header: a, key: a, width: 16, style: { numFmt: dinero } })),
+    { header: 'Total proyectado', key: 'total', width: 17, style: { numFmt: dinero } },
+  ])
+  const porProy = new Map()
+  for (const f of filas) {
+    const o = porProy.get(f.proyecto) || { proyecto: f.proyecto, cliente: f.cliente, lider: f.lider, n: 0, total: 0, ...Object.fromEntries(AREAS.map(a => [a, 0])) }
+    o.n++
+    if (!f.porDefinir) { o[f.area] = (o[f.area] || 0) + f.monto; o.total += f.monto }
+    porProy.set(f.proyecto, o)
+  }
+  for (const o of [...porProy.values()].sort((a, b) => b.total - a.total)) rs.addRow(o)
+  const ur = rs.rowCount
+  const tr = rs.addRow({ proyecto: 'Total', ...Object.fromEntries(AREAS.map((a, i) => [a, { formula: `SUM(${String.fromCharCode(69 + i)}2:${String.fromCharCode(69 + i)}${ur})` }])), total: { formula: `SUM(H2:H${ur})` } })
+  tr.font = { bold: true }
+
+  const buf = await wb.xlsx.writeBuffer()
+  bajarArchivo(buf, `Proyecciones ${textoMes(mes)} (factura ${factura}).xlsx`, 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet')
+}
